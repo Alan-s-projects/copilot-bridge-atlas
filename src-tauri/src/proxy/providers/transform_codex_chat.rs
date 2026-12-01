@@ -5647,7 +5647,10 @@ mod tests {
 
         let first = responses_to_chat_completions(request.clone()).unwrap();
         let second = responses_to_chat_completions(request).unwrap();
-        assert_eq!(first, second, "single-channel rewrite must be deterministic");
+        assert_eq!(
+            first, second,
+            "single-channel rewrite must be deterministic"
+        );
 
         let system_content = first["messages"][0]["content"].as_str().unwrap();
         assert!(system_content.contains(SINGLE_CHANNEL_TURN_RULE));

@@ -1,14 +1,16 @@
 # GitHub Copilot Pricing
 
-Atlas bundles 37 model/mode entries from GitHub's
+Atlas bundles 38 model/mode entries from GitHub's
 [Models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)
 table. The initial 33 entries were verified September 27, 2026; GPT-6.1 Sol
 was added using the rates verified October 8, 2026, GPT-6.1 Terra using
 the rates verified October 29, 2026, and GPT-6.2 Astra and Sol using the rates
-verified November 18, 2026.
+verified November 18, 2026. Gemini 4 Neon was verified December 1, 2026.
+Its default rates per million tokens are $3.00 input, $0.15 cached input,
+and $15.00 output. GitHub lists no long-context tier for this model.
 The snapshot is compiled from `src-tauri/src/resources/model-pricing.json`;
 Atlas does not fetch or scrape pricing at runtime. A separate Microsoft Decision 1
-Foundry reference estimate is bundled as described below (38 entries total).
+Foundry reference estimate is bundled as described below (39 entries total).
 
 Prices are decimal USD per one million tokens. They estimate token charges,
 not the final subscription bill, included allowance, tax, or annual-plan

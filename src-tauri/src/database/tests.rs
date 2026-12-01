@@ -237,7 +237,7 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
     use rust_decimal::Decimal;
     use std::str::FromStr;
     let prices = Database::bundled_model_prices().unwrap();
-    assert_eq!(prices.len(), 38);
+    assert_eq!(prices.len(), 39);
     let mut ids = std::collections::HashSet::new();
     for [id, name, input, output, cache_read, cache_creation] in &prices {
         assert!(ids.insert(id));
@@ -249,6 +249,7 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
     }
     for (id, input, output, cache) in [
         ("microsoft-decision-1", "0.042", "0", "0"),
+        ("gemini-4-neon", "3.00", "15.00", "0.15"),
         ("gemini-3.8-flash", "0.75", "3.75", "0.075"),
         ("gemini-3.5-flash", "1.50", "9.00", "0.15"),
         ("grok-4.7", "2", "6", "0.50"),
@@ -262,6 +263,22 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
         assert_eq!((&*row[2], &*row[3], &*row[4]), (input, output, cache));
     }
     assert!(ids.contains(&"mai-code-1.1-flash".to_string()));
+    let neon = prices.iter().find(|row| row[0] == "gemini-4-neon").unwrap();
+    use crate::proxy::usage::{
+        calculator::{CostCalculator, ModelPricing},
+        parser::TokenUsage,
+    };
+    let rate = ModelPricing::from_strings(&neon[2], &neon[3], &neon[4], &neon[5]).unwrap();
+    let usage = TokenUsage {
+        input_tokens: 2_000_000, // Includes one million cached tokens.
+        cache_read_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+        ..Default::default()
+    };
+    assert_eq!(
+        CostCalculator::calculate_for_app("codex", &usage, &rate, Decimal::ONE).total_cost,
+        Decimal::from_str("18.15").unwrap()
+    );
     let sol_6_1 = prices.iter().find(|row| row[0] == "gpt-6.1-sol").unwrap();
     assert_eq!(sol_6_1[5], "2.50");
     let terra_6_1 = prices.iter().find(|row| row[0] == "gpt-6.1-terra").unwrap();

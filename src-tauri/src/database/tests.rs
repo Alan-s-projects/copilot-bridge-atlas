@@ -237,7 +237,7 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
     use rust_decimal::Decimal;
     use std::str::FromStr;
     let prices = Database::bundled_model_prices().unwrap();
-    assert_eq!(prices.len(), 38);
+    assert_eq!(prices.len(), 39);
     let mut ids = std::collections::HashSet::new();
     for [id, name, input, output, cache_read, cache_creation] in &prices {
         assert!(ids.insert(id));
@@ -249,6 +249,7 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
     }
     for (id, input, output, cache) in [
         ("microsoft-decision-1", "0.042", "0", "0"),
+        ("gemini-4-neon", "3.00", "15.00", "0.15"),
         ("gemini-3.8-flash", "0.75", "3.75", "0.075"),
         ("gemini-3.5-flash", "1.50", "9.00", "0.15"),
         ("grok-4.7", "2", "6", "0.50"),

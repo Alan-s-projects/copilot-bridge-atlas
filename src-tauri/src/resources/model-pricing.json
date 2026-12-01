@@ -29,6 +29,7 @@
     ["claude-opus-4.8-fast", "Claude Opus 4.8 (fast mode)", "10", "50", "1", "12.50"],
     ["claude-fable-5", "Claude Fable 5", "10", "50", "1", "12.50"],
     ["claude-fable-5.1", "Claude Fable 5.1", "10", "50", "0.25", "12.50"],
+    ["gemini-4-neon", "Gemini 4 Neon", "3.00", "15.00", "0.15", "0"],
     ["gemini-3.5-flash", "Gemini 3.5 Flash", "1.50", "9.00", "0.15", "0"],
     ["gemini-3.6-flash", "Gemini 3.6 Flash", "0.75", "3.75", "0.075", "0"],
     ["gemini-3.7-flash", "Gemini 3.7 Flash", "0.75", "3.75", "0.075", "0"],
@@ -70,6 +71,7 @@
     "url": "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing",
     "retrievedOn": "2026-09-27",
     "modelVerifiedOn": {
+      "gemini-4-neon": "2026-12-01",
       "gpt-6.1-sol": "2026-10-08",
       "gpt-6.1-terra": "2026-10-29",
       "gpt-6.2-astra": "2026-11-18",

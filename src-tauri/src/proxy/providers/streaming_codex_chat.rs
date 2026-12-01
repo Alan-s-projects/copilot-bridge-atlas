@@ -426,6 +426,17 @@ impl ChatToResponsesState {
         })
     }
 
+    /// Whether the final output contains at least one user-visible message or tool call
+    /// (not merely reasoning or an empty output list).
+    fn has_actionable_output(&self) -> bool {
+        self.output_items.iter().any(|(_, item)| {
+            matches!(
+                item.get("type").and_then(|v| v.as_str()),
+                Some("message" | "function_call" | "custom_tool_call" | "tool_search_call")
+            )
+        })
+    }
+
     fn finalize(&mut self) -> Vec<Bytes> {
         if self.completed {
             return Vec::new();
@@ -455,6 +466,21 @@ impl ChatToResponsesState {
                  leaving no usable tool call in this turn"
             );
             events.push(self.failed_event(message, Some("upstream_tool_call_dropped".to_string())));
+            return events;
+        }
+
+        if status == "completed" && !self.has_actionable_output() {
+            log::warn!(
+                "[Codex] upstream chat stream completed with no visible output or tool calls: \
+                 model={} finish_reason={} reasoning_chars={}",
+                self.model,
+                self.finish_reason.as_deref().unwrap_or("<none>"),
+                self.reasoning.text.len(),
+            );
+            let message =
+                "Upstream Chat Completions response completed with no assistant message or tool call"
+                    .to_string();
+            events.push(self.failed_event(message, Some("upstream_empty_output".to_string())));
             return events;
         }
 
@@ -1630,5 +1656,40 @@ mod tests {
         assert!(output.contains("quota exceeded"));
         assert!(output.contains("rate_limit_exceeded"));
         assert!(!output.contains("event: response.completed"));
+    }
+
+    #[tokio::test]
+    async fn stream_completed_with_only_reasoning_or_empty_output_emits_failed() {
+        let reasoning_only = collect(vec![
+            "data: {\"id\":\"chatcmpl_reason_only\",\"model\":\"gemini-4-neon\",\"choices\":[{\"delta\":{\"reasoning_text\":\"Thinking through options...\"}}]}\n\n",
+            "data: {\"id\":\"chatcmpl_reason_only\",\"model\":\"gemini-4-neon\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":4239,\"total_tokens\":4339}}\n\n",
+            "data: [DONE]\n\n",
+        ])
+        .await;
+
+        assert!(reasoning_only.contains("event: response.failed"));
+        assert!(reasoning_only.contains("upstream_empty_output"));
+        assert!(!reasoning_only.contains("event: response.completed"));
+
+        let empty_stop = collect(vec![
+            "data: {\"id\":\"chatcmpl_empty_stop\",\"model\":\"gemini-4-neon\",\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":50,\"total_tokens\":150}}\n\n",
+            "data: [DONE]\n\n",
+        ])
+        .await;
+
+        assert!(empty_stop.contains("event: response.failed"));
+        assert!(empty_stop.contains("upstream_empty_output"));
+        assert!(!empty_stop.contains("event: response.completed"));
+
+        let truncated_reasoning_only = collect(vec![
+            "data: {\"id\":\"chatcmpl_reason_len\",\"model\":\"gemini-4-neon\",\"choices\":[{\"delta\":{\"reasoning_text\":\"Cut off mid-thought\"}}]}\n\n",
+            "data: {\"id\":\"chatcmpl_reason_len\",\"model\":\"gemini-4-neon\",\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n",
+        ])
+        .await;
+
+        assert!(truncated_reasoning_only.contains("event: response.completed"));
+        assert!(truncated_reasoning_only.contains("\"status\":\"incomplete\""));
+        assert!(!truncated_reasoning_only.contains("event: response.failed"));
     }
 }

@@ -5,6 +5,7 @@ pub mod codex_chat_history;
 pub(crate) mod codex_responses_sse;
 pub mod copilot_auth;
 pub mod copilot_model_map;
+mod gemini_tool_schema;
 pub mod streaming_codex_chat;
 pub(crate) mod streaming_copilot_responses;
 pub(crate) mod tool_integer_repair;

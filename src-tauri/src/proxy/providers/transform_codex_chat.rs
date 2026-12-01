@@ -404,6 +404,20 @@ pub fn responses_to_chat_completions(body: Value) -> Result<Value, ProxyError> {
     let tools = tool_context.chat_tools();
     if !tools.is_empty() {
         result["tools"] = json!(tools);
+        if body["model"].as_str().is_some_and(|model| {
+            model
+                .rsplit('/')
+                .next()
+                .unwrap_or(model)
+                .get(..7)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("gemini-"))
+        }) {
+            for tool in result["tools"].as_array_mut().unwrap() {
+                if let Some(schema) = tool.pointer_mut("/function/parameters") {
+                    super::gemini_tool_schema::normalize(schema);
+                }
+            }
+        }
     }
 
     if let Some(tool_choice) = body.get("tool_choice") {

@@ -52,7 +52,30 @@ pub(super) fn normalize(schema: &mut Value) {
                     _ => false,
                 })
             {
-                node["items"]["enum"] = node.remove("enum").unwrap();
+                // Gemini can emit quoted numbers for a numeric enum. Encode a
+                // numeric choice as equal inclusive bounds so tool calls keep
+                // their JSON number type. Keep other item constraints intact.
+                let numeric = matches!(ty, Some("integer" | "number"))
+                    && items
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .all(|k| matches!(k.as_str(), "type" | "description" | "title"));
+                if numeric {
+                    let alternatives = values
+                        .iter()
+                        .map(|value| {
+                            let mut arm = items.clone();
+                            arm["minimum"] = value.clone();
+                            arm["maximum"] = value.clone();
+                            arm
+                        })
+                        .collect::<Vec<_>>();
+                    node["items"] = json!({"anyOf": alternatives});
+                    node.remove("enum");
+                } else {
+                    node["items"]["enum"] = node.remove("enum").unwrap();
+                }
             }
         }
     }
@@ -146,8 +169,11 @@ mod tests {
                 assert_eq!(out, &schema);
             } else {
                 assert_eq!(
-                    out.pointer("/properties/sizes/items/enum"),
-                    Some(&json!([1, 2]))
+                    out.pointer("/properties/sizes/items/anyOf"),
+                    Some(&json!([
+                        {"type":"integer","minimum":1,"maximum":1},
+                        {"type":"integer","minimum":2,"maximum":2}
+                    ]))
                 );
                 assert!(out.pointer("/properties/sizes/enum").is_none());
                 let items = &out["properties"]["filters"]["items"];

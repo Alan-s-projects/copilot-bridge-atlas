@@ -263,6 +263,22 @@ fn bundled_prices_are_unique_documented_copilot_rates_and_foundry_reference() {
         assert_eq!((&*row[2], &*row[3], &*row[4]), (input, output, cache));
     }
     assert!(ids.contains(&"mai-code-1.1-flash".to_string()));
+    let neon = prices.iter().find(|row| row[0] == "gemini-4-neon").unwrap();
+    use crate::proxy::usage::{
+        calculator::{CostCalculator, ModelPricing},
+        parser::TokenUsage,
+    };
+    let rate = ModelPricing::from_strings(&neon[2], &neon[3], &neon[4], &neon[5]).unwrap();
+    let usage = TokenUsage {
+        input_tokens: 2_000_000, // Includes one million cached tokens.
+        cache_read_tokens: 1_000_000,
+        output_tokens: 1_000_000,
+        ..Default::default()
+    };
+    assert_eq!(
+        CostCalculator::calculate_for_app("codex", &usage, &rate, Decimal::ONE).total_cost,
+        Decimal::from_str("18.15").unwrap()
+    );
     let sol_6_1 = prices.iter().find(|row| row[0] == "gpt-6.1-sol").unwrap();
     assert_eq!(sol_6_1[5], "2.50");
     let terra_6_1 = prices.iter().find(|row| row[0] == "gpt-6.1-terra").unwrap();

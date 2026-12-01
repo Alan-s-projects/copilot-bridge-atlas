@@ -460,10 +460,9 @@ pub fn responses_to_chat_completions(body: Value) -> Result<Value, ProxyError> {
         result["model"] = model.clone();
     }
 
-    let tools = tool_context.chat_tools();
-    let has_tools = !tools.is_empty();
+    let mut normalized_tools = tool_context.chat_tools().to_vec();
+    let has_tools = !normalized_tools.is_empty();
     let mut rewrote_cua_tool = false;
-    let mut normalized_tools = tools;
     for tool in &mut normalized_tools {
         if let Some(desc) = tool
             .pointer("/function/description")

@@ -26,7 +26,7 @@ pub(crate) fn validate_replayable_history(
 // Exhaust possible reasoning return fields from upstream, priority: reasoning_content > reasoning(string/object) > reasoning_details.
 // It does not rely on the outputFormat declaration of provider meta, so it can fully extract all Chat compatible interfaces.
 pub(crate) fn extract_reasoning_field_text(value: &Value) -> Option<String> {
-    for key in ["reasoning_content", "reasoning"] {
+    for key in ["reasoning_content", "reasoning_text", "reasoning"] {
         if let Some(text) = value.get(key).and_then(|v| v.as_str()) {
             if !text.is_empty() {
                 return Some(text.to_string());

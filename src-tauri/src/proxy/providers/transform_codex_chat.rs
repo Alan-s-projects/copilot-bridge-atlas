@@ -50,6 +50,103 @@ const CUSTOM_TOOL_INPUT_FIELD: &str = "input";
 const CHAT_TOOL_NAME_MAX_LEN: usize = 64;
 const CUSTOM_TOOL_INPUT_DESCRIPTION: &str = "Raw string input for the original custom tool. Preserve formatting exactly and follow the original tool definition embedded in the description.";
 const CUSTOM_TOOL_PRESERVED_METADATA_HEADING: &str = "Original tool definition:";
+const SINGLE_CHANNEL_TURN_RULE: &str = "Any response without a tool call immediately ends your turn and returns control to the user, because this endpoint has no separate commentary channel for emitting a standalone intermediate message and continuing afterward. Even if a tool instruction asks for a standalone status, progress, or completion marker (such as `::browser-complete`) before another tool or final reply, never end a turn with only that marker or transitional text: include your next tool call or your complete final answer in the same response, and omit standalone markers.";
+const SINGLE_CHANNEL_CUA_TOOL_RULE: &str = "Never emit any standalone status or progress marker message before another tool call or final reply—any response without a tool call immediately ends your turn. Proceed directly to your next tool call or deliver your complete final reply.";
+
+/// Rewrite tool descriptions that instruct models to emit standalone
+/// `::browser-complete` commentary messages, which terminate turns early on
+/// single-channel Chat Completions endpoints. Deterministic for KV-cache
+/// prefix stability.
+fn rewrite_single_channel_tool_description(desc: &str) -> Option<String> {
+    if !desc.contains("::browser-complete") {
+        return None;
+    }
+
+    let mut out = desc.to_string();
+    let replacements = [
+        (
+            "Each `cua_repl.js` call opens or continues a browser activity. Keep consecutive calls together. The activity stays open across messages until you emit completion commentary.",
+            "Keep consecutive `cua_repl.js` calls together within the same task.",
+        ),
+        (
+            "**Manual takeover takes priority over the table below.** For a required manual browser step, call the documented takeover API before asking the user to act, unless takeover is already pending. Explain the required step in your final reply. Tab marking alone does not transfer control. While waiting for the user to finish and return control, emit no completion and make no CUA calls, even when answering side questions. The takeover API returning does not end this wait. When the user returns or unblocks you, resume browser work and apply the table. If they cancel, replace, or no longer need the browser work, close the activity before answering, even without another CUA call.",
+            "**Manual takeover takes priority.** For a required manual browser step, call the documented takeover API before asking the user to act, unless takeover is already pending, and explain the required step in your final reply. Tab marking alone does not transfer control. While waiting for the user to finish and return control, make no CUA calls, even when answering side questions. The takeover API returning does not end this wait. When the user returns or unblocks you, resume browser work. If the user cancels, replaces, or no longer needs the browser work, answer them directly in your final reply without making any extra CUA or marker-only messages.",
+        ),
+        (
+            "Completion is a standalone assistant commentary message containing only `::browser-complete{title=\"<headline>\"}`. Never put it in a tool call or final reply. Use 3–6 words starting with a past-tense verb to describe the observed outcome. Omit identifiers.",
+            "",
+        ),
+        (
+            "After a user cancels pending browser work: commentary `::browser-complete{title=\"Stopped browser work\"}`, then the final acknowledgement. No browser call is needed.",
+            "",
+        ),
+        (
+            "For an open browser activity:\n\n| Next action                                   | Required output order                                                                     |\n| --------------------------------------------- | ----------------------------------------------------------------------------------------- |\n| Another CUA call                              | Continue without completion.                                                              |\n| A non-CUA tool, final reply, or chat question | Finish required tab marking, emit completion, then take that action in the same response. |",
+            "",
+        ),
+        (
+            "With no open activity, emit no completion. Later CUA use requires a fresh completion at the next table boundary.",
+            "",
+        ),
+        (
+            "If you need a one-time sign-in code, information, or confirmation from the user, follow the table and ask in chat. One-time code entry alone does not require takeover.",
+            "If you need a one-time sign-in code, information, or confirmation from the user, ask in chat directly. One-time code entry alone does not require takeover.",
+        ),
+    ];
+
+    for (from, to) in replacements {
+        if out.contains(from) {
+            out = out.replace(from, to);
+        }
+    }
+
+    if out.contains("::browser-complete") {
+        out = out
+            .lines()
+            .filter(|line| !line.contains("::browser-complete"))
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    let mut out = out.trim().to_string();
+    if !out.contains(SINGLE_CHANNEL_CUA_TOOL_RULE) {
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(SINGLE_CHANNEL_CUA_TOOL_RULE);
+    }
+
+    Some(out)
+}
+
+/// Apply single-channel turn guidance to Chat Completions instructions when
+/// the request carries dual-channel commentary instructions or CUA completion
+/// marker tools (`::browser-complete`). Deterministic so the KV-cache prefix
+/// remains identical across turns.
+fn append_single_channel_turn_rule_if_needed(
+    instructions: String,
+    has_tools: bool,
+    rewrote_cua_tool: bool,
+) -> String {
+    if !has_tools || instructions.contains(SINGLE_CHANNEL_TURN_RULE) {
+        return instructions;
+    }
+    let references_dual_channel = rewrote_cua_tool
+        || instructions.contains("`commentary` channel")
+        || instructions.contains("commentary channel");
+    if !references_dual_channel {
+        return instructions;
+    }
+    let sep = if instructions.is_empty() || instructions.ends_with('\n') {
+        ""
+    } else {
+        "\n\n"
+    };
+    format!("{instructions}{sep}{SINGLE_CHANNEL_TURN_RULE}")
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum CodexToolKind {
     Function,
@@ -363,10 +460,32 @@ pub fn responses_to_chat_completions(body: Value) -> Result<Value, ProxyError> {
         result["model"] = model.clone();
     }
 
+    let tools = tool_context.chat_tools();
+    let has_tools = !tools.is_empty();
+    let mut rewrote_cua_tool = false;
+    let mut normalized_tools = tools;
+    for tool in &mut normalized_tools {
+        if let Some(desc) = tool
+            .pointer("/function/description")
+            .and_then(Value::as_str)
+        {
+            if let Some(rewritten) = rewrite_single_channel_tool_description(desc) {
+                tool["function"]["description"] = Value::String(rewritten);
+                rewrote_cua_tool = true;
+            }
+        }
+    }
+
     let mut messages = Vec::new();
+
     if let Some(instructions) = body.get("instructions") {
         let instructions = instruction_text(instructions);
         if !instructions.is_empty() {
+            let instructions = append_single_channel_turn_rule_if_needed(
+                instructions,
+                has_tools,
+                rewrote_cua_tool,
+            );
             messages.push(json!({
                 "role": "system",
                 "content": instructions
@@ -401,9 +520,8 @@ pub fn responses_to_chat_completions(body: Value) -> Result<Value, ProxyError> {
         result["reasoning_effort"] = effort.clone();
     }
 
-    let tools = tool_context.chat_tools();
-    if !tools.is_empty() {
-        result["tools"] = json!(tools);
+    if !normalized_tools.is_empty() {
+        result["tools"] = json!(normalized_tools);
         if body["model"].as_str().is_some_and(|model| {
             model
                 .rsplit('/')
@@ -1515,6 +1633,19 @@ pub(crate) fn chat_completion_to_response_with_context(
         )));
     }
     output.extend(tool_calls.items);
+
+    let has_actionable_output = output.iter().any(|item| {
+        matches!(
+            item.get("type").and_then(Value::as_str),
+            Some("message" | "function_call" | "custom_tool_call" | "tool_search_call")
+        )
+    });
+    if response_status_from_finish_reason(finish_reason) == "completed" && !has_actionable_output {
+        return Err(ProxyError::TransformError(
+            "Upstream Chat Completions response completed with no assistant message or tool call"
+                .to_string(),
+        ));
+    }
 
     let mut response = json!({
         "id": response_id,
@@ -5476,5 +5607,152 @@ mod tests {
         assert_eq!(messages[3]["role"], "user");
         assert_eq!(messages[3]["content"], "<heartbeat>Next tick</heartbeat>");
         assert!(messages[4].get("reasoning_content").is_none());
+    }
+
+    #[test]
+    fn responses_request_rewrites_cua_browser_complete_and_adds_single_channel_rule() {
+        let cua_desc = concat!(
+            "Control native apps or browsers.\n\n",
+            "Each `cua_repl.js` call opens or continues a browser activity. Keep consecutive calls together. The activity stays open across messages until you emit completion commentary.\n\n",
+            "**Manual takeover takes priority over the table below.** For a required manual browser step, call the documented takeover API before asking the user to act, unless takeover is already pending. Explain the required step in your final reply. Tab marking alone does not transfer control. While waiting for the user to finish and return control, emit no completion and make no CUA calls, even when answering side questions. The takeover API returning does not end this wait. When the user returns or unblocks you, resume browser work and apply the table. If they cancel, replace, or no longer need the browser work, close the activity before answering, even without another CUA call.\n\n",
+            "Completion is a standalone assistant commentary message containing only `::browser-complete{title=\"<headline>\"}`. Never put it in a tool call or final reply. Use 3–6 words starting with a past-tense verb to describe the observed outcome. Omit identifiers.\n\n",
+            "After a user cancels pending browser work: commentary `::browser-complete{title=\"Stopped browser work\"}`, then the final acknowledgement. No browser call is needed.\n\n",
+            "For an open browser activity:\n\n",
+            "| Next action                                   | Required output order                                                                     |\n",
+            "| --------------------------------------------- | ----------------------------------------------------------------------------------------- |\n",
+            "| Another CUA call                              | Continue without completion.                                                              |\n",
+            "| A non-CUA tool, final reply, or chat question | Finish required tab marking, emit completion, then take that action in the same response. |\n\n",
+            "With no open activity, emit no completion. Later CUA use requires a fresh completion at the next table boundary.\n\n",
+            "If you need a one-time sign-in code, information, or confirmation from the user, follow the table and ask in chat. One-time code entry alone does not require takeover."
+        );
+        let request = json!({
+            "model": "gemini-4-neon",
+            "instructions": "You have two channels:\n- You share updates in the `commentary` channel.\n- End your turn in `final`.",
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "mcp__cua_repl__js",
+                    "description": cua_desc,
+                    "parameters": {"type": "object", "properties": {"code": {"type": "string"}}}
+                },
+                {
+                    "type": "function",
+                    "name": "exec_command",
+                    "description": "Run a shell command.",
+                    "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}
+                }
+            ],
+            "input": [{"role": "user", "content": "Open example.com and summarize it."}]
+        });
+
+        let first = responses_to_chat_completions(request.clone()).unwrap();
+        let second = responses_to_chat_completions(request).unwrap();
+        assert_eq!(first, second, "single-channel rewrite must be deterministic");
+
+        let system_content = first["messages"][0]["content"].as_str().unwrap();
+        assert!(system_content.contains(SINGLE_CHANNEL_TURN_RULE));
+
+        let cua_out = first["tools"][0]["function"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(!cua_out.contains("::browser-complete"));
+        assert!(cua_out.contains("Manual takeover takes priority."));
+        assert!(cua_out.contains(SINGLE_CHANNEL_CUA_TOOL_RULE));
+        assert_eq!(
+            first["tools"][1]["function"]["description"],
+            "Run a shell command."
+        );
+    }
+
+    #[test]
+    fn responses_request_single_channel_rule_only_applies_with_tools_and_dual_channel_or_cua() {
+        let no_tools = responses_to_chat_completions(json!({
+            "model": "gemini-4-neon",
+            "instructions": "Share updates in the `commentary` channel.",
+            "input": [{"role": "user", "content": "Hi"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            no_tools["messages"][0]["content"],
+            "Share updates in the `commentary` channel."
+        );
+
+        let with_dual_channel_and_tools = responses_to_chat_completions(json!({
+            "model": "gemini-4-neon",
+            "instructions": "Share updates in the `commentary` channel.",
+            "tools": [{"type": "function", "name": "exec_command", "parameters": {"type": "object"}}],
+            "input": [{"role": "user", "content": "Hi"}]
+        }))
+        .unwrap();
+        assert!(with_dual_channel_and_tools["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(SINGLE_CHANNEL_TURN_RULE));
+
+        let custom_cua_variant = responses_to_chat_completions(json!({
+            "model": "gemini-4-neon",
+            "instructions": "Plain instructions.",
+            "tools": [{
+                "type": "function",
+                "name": "mcp__lcu__js",
+                "description": "Use browser.\nAlways send ::browser-complete{title=\"done\"} alone.\nKeep tabs clean.",
+                "parameters": {"type": "object"}
+            }],
+            "input": [{"role": "user", "content": "Hi"}]
+        }))
+        .unwrap();
+        let desc = custom_cua_variant["tools"][0]["function"]["description"]
+            .as_str()
+            .unwrap();
+        assert!(!desc.contains("::browser-complete"));
+        assert!(desc.contains("Keep tabs clean."));
+        assert!(desc.contains(SINGLE_CHANNEL_CUA_TOOL_RULE));
+        assert!(custom_cua_variant["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains(SINGLE_CHANNEL_TURN_RULE));
+    }
+
+    #[test]
+    fn chat_response_completed_without_visible_output_or_tools_returns_error() {
+        for message in [
+            json!({"role": "assistant", "content": ""}),
+            json!({"role": "assistant", "content": null}),
+            json!({"role": "assistant", "content": null, "reasoning_text": "Thinking only."}),
+            json!({"role": "assistant", "content": "", "reasoning_content": "Thinking only."}),
+        ] {
+            let chat = json!({
+                "id": "chatcmpl_empty",
+                "object": "chat.completion",
+                "created": 123,
+                "model": "gemini-4-neon",
+                "choices": [{
+                    "message": message,
+                    "finish_reason": "stop"
+                }]
+            });
+            let err = chat_completion_to_response_with_context(chat, &CodexToolContext::default())
+                .unwrap_err();
+            assert!(matches!(err, ProxyError::TransformError(_)));
+        }
+
+        let truncated_reasoning_only = json!({
+            "id": "chatcmpl_len_only",
+            "object": "chat.completion",
+            "created": 123,
+            "model": "gemini-4-neon",
+            "choices": [{
+                "message": {"role": "assistant", "content": null, "reasoning_text": "Long thought"},
+                "finish_reason": "length"
+            }]
+        });
+        let result = chat_completion_to_response_with_context(
+            truncated_reasoning_only,
+            &CodexToolContext::default(),
+        )
+        .unwrap();
+        assert_eq!(result["status"], "incomplete");
+        assert_eq!(result["output"][0]["type"], "reasoning");
+        assert_eq!(result["output"][0]["summary"][0]["text"], "Long thought");
     }
 }

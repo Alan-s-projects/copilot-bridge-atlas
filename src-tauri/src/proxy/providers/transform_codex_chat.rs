@@ -588,22 +588,56 @@ fn append_responses_item_as_chat_message(
                 pending_reasoning,
                 last_assistant_index,
             );
-            let call_id = item.get("call_id").and_then(|v| v.as_str()).unwrap_or("");
+            let call_id = item
+                .get("call_id")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .unwrap_or("");
             let media_plan = item
                 .get("output")
                 .cloned()
                 .and_then(plan_chat_tool_output_media);
+            if call_id.is_empty() {
+                // Synthetic Codex outputs (e.g. model-authored heartbeats or
+                // send_message_to_thread deliveries) arrive as standalone
+                // `function_call_output` items with no `call_id` and no prior
+                // `function_call`. Emitting `role: "tool"` with an empty
+                // `tool_call_id` causes Gemini and strict Chat Completions
+                // backends to reject or ignore the message, so preserve it as
+                // a user turn instead.
+                flush_pending_chat_tool_media(messages, pending_media);
+                attach_pending_reasoning_to_previous_assistant(
+                    messages,
+                    *last_assistant_index,
+                    pending_reasoning,
+                );
+                let content = match media_plan {
+                    Some(media_plan) => {
+                        let mut parts = Vec::new();
+                        if !media_plan.tool_content.is_empty() {
+                            parts.push(json!({
+                                "type": "text",
+                                "text": media_plan.tool_content
+                            }));
+                        }
+                        parts.extend(media_plan.media_parts);
+                        Value::Array(parts)
+                    }
+                    None => Value::String(responses_function_output_text(item)),
+                };
+                let message = json!({
+                    "role": "user",
+                    "content": content
+                });
+                update_last_assistant_index(messages, &message, last_assistant_index);
+                messages.push(message);
+                return Ok(());
+            }
             let output = if let Some(media_plan) = media_plan {
                 queue_chat_tool_output_media(pending_media, call_id, media_plan.media_parts);
                 media_plan.tool_content
             } else {
-                // Cache-sensitive no-media fallback: keep these expressions
-                // byte-for-byte equivalent to the pre-fix conversion.
-                match item.get("output") {
-                    Some(Value::String(s)) => canonicalize_json_string_if_parseable(s),
-                    Some(v) => canonical_json_string(v),
-                    None => String::new(),
-                }
+                responses_function_output_text(item)
             };
             messages.push(json!({
                 "role": "tool",
@@ -773,6 +807,16 @@ fn append_responses_item_as_chat_message(
     }
 
     Ok(())
+}
+
+fn responses_function_output_text(item: &Value) -> String {
+    // Cache-sensitive no-media fallback: keep these expressions
+    // byte-for-byte equivalent to the pre-fix conversion.
+    match item.get("output") {
+        Some(Value::String(s)) => canonicalize_json_string_if_parseable(s),
+        Some(v) => canonical_json_string(v),
+        None => String::new(),
+    }
 }
 
 fn flush_pending_tool_calls(
@@ -5330,5 +5374,107 @@ mod tests {
             &context,
         );
         assert_eq!(call["arguments"], r#"{"session_id":4876}"#);
+    }
+
+    #[test]
+    fn responses_request_converts_synthetic_function_call_output_without_call_id_to_user_message() {
+        let input = json!({
+            "model": "gemini-4-neon",
+            "input": [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": "Watch the workers."
+                },
+                {
+                    "type": "reasoning",
+                    "summary": [{"type": "summary_text", "text": "Waiting for the next check."}]
+                },
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": "Standing by."
+                },
+                {
+                    "type": "function_call_output",
+                    "id": "fco_heartbeat_1",
+                    "name": "automation_update",
+                    "namespace": "codex_app",
+                    "output": "<heartbeat>Check active tasks.</heartbeat>"
+                },
+                {
+                    "type": "function_call_output",
+                    "id": "fco_delegation_1",
+                    "call_id": "   ",
+                    "name": "send_message_to_thread",
+                    "namespace": "codex_app",
+                    "output": "<codex_delegation>Continue the review.</codex_delegation>"
+                }
+            ]
+        });
+
+        let result = responses_to_chat_completions(input).unwrap();
+        let messages = result["messages"].as_array().unwrap();
+
+        assert_eq!(
+            message_roles(&result),
+            vec!["user", "assistant", "user", "user"]
+        );
+        assert_eq!(
+            messages[1]["reasoning_content"],
+            "Waiting for the next check."
+        );
+        assert_eq!(messages[2]["role"], "user");
+        assert_eq!(
+            messages[2]["content"],
+            "<heartbeat>Check active tasks.</heartbeat>"
+        );
+        assert!(messages[2].get("tool_call_id").is_none());
+        assert_eq!(messages[3]["role"], "user");
+        assert_eq!(
+            messages[3]["content"],
+            "<codex_delegation>Continue the review.</codex_delegation>"
+        );
+        assert!(messages[3].get("tool_call_id").is_none());
+    }
+
+    #[test]
+    fn responses_request_synthetic_function_call_output_closes_trailing_reasoning_and_flushes_media(
+    ) {
+        let data_url = large_test_image_data_url();
+        let result = convert_test_input(vec![
+            test_function_call("call_1"),
+            test_function_output(
+                "call_1",
+                json!({"type": "input_image", "image_url": data_url.clone()}),
+            ),
+            json!({
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "Inspecting screenshot."}]
+            }),
+            json!({
+                "type": "function_call_output",
+                "name": "automation_update",
+                "namespace": "codex_app",
+                "output": "<heartbeat>Next tick</heartbeat>"
+            }),
+            json!({
+                "type": "message",
+                "role": "assistant",
+                "content": "Handled."
+            }),
+        ]);
+        let messages = result_messages(&result);
+
+        assert_eq!(
+            message_roles(&result),
+            vec!["assistant", "tool", "user", "user", "assistant"]
+        );
+        assert_eq!(messages[0]["reasoning_content"], "Inspecting screenshot.");
+        assert_eq!(messages[1]["tool_call_id"], "call_1");
+        assert_eq!(messages[2]["content"][1]["image_url"]["url"], data_url);
+        assert_eq!(messages[3]["role"], "user");
+        assert_eq!(messages[3]["content"], "<heartbeat>Next tick</heartbeat>");
+        assert!(messages[4].get("reasoning_content").is_none());
     }
 }

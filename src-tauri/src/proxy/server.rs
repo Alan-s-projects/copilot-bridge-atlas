@@ -1,7 +1,8 @@
 //! Local OpenAI-compatible listener for Codex.
 
 use super::{
-    handlers, log_codes::srv as log_srv, provider_router::ProviderRouter,
+    alpha_search::AlphaSearchSessionStore, handlers, log_codes::srv as log_srv,
+    provider_router::ProviderRouter,
     providers::codex_chat_history::CodexChatHistoryStore, types::*, ProxyError,
 };
 use crate::database::Database;
@@ -28,6 +29,8 @@ pub struct ProxyState {
     pub provider_router: Arc<ProviderRouter>,
     /// Codex Chat bridge history, used to restore the tool call pointed to by previous_response_id
     pub codex_chat_history: Arc<CodexChatHistoryStore>,
+    /// Bounded session state for Copilot `/v1/alpha/search` -> `/responses` web_search bridging
+    pub alpha_search_sessions: Arc<AlphaSearchSessionStore>,
     /// AppHandle, used to fire events and update the tray menu
     pub app_handle: Option<tauri::AppHandle>,
 }
@@ -58,6 +61,7 @@ impl ProxyServer {
             current_providers: Arc::new(RwLock::new(std::collections::HashMap::new())),
             provider_router,
             codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
+            alpha_search_sessions: Arc::new(AlphaSearchSessionStore::default()),
             app_handle,
         };
 

@@ -488,13 +488,11 @@ fn setup_suggestion(
     ] {
         set_connection_value(target, key, value);
     }
-    if target.contains_key("supports_standalone_web_search") {
-        set_connection_value(
-            target,
-            "supports_standalone_web_search",
-            toml_edit::value(false),
-        );
-    }
+    set_connection_value(
+        target,
+        "supports_standalone_web_search",
+        toml_edit::value(true),
+    );
     let mut openai = current.clone();
     set_connection_value(
         openai.as_table_mut(),

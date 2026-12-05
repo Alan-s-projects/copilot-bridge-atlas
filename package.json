@@ -1,6 +1,6 @@
 {
   "name": "copilot-bridge-atlas",
-  "version": "8.1.7",
+  "version": "8.1.8",
   "description": "Codex GitHub Copilot bridge with usage dashboard",
   "type": "module",
   "scripts": {

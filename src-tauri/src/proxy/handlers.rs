@@ -1587,7 +1587,7 @@ mod tests {
                     provider_router: Arc::new(ProviderRouter::new(db.clone())),
                     codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
                     alpha_search_sessions: Arc::new(
-                        super::alpha_search::AlphaSearchSessionStore::default(),
+                        crate::proxy::alpha_search::AlphaSearchSessionStore::default(),
                     ),
                     app_handle: None,
                 };

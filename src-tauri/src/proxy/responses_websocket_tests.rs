@@ -361,6 +361,9 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
         current_providers: Arc::new(RwLock::new(HashMap::new())),
         provider_router: Arc::new(ProviderRouter::new(db.clone())),
         codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
+        alpha_search_sessions: Arc::new(
+            crate::proxy::alpha_search::AlphaSearchSessionStore::default(),
+        ),
         app_handle: None,
     };
     let provider = Provider::with_id("fixture".into(), "Fixture".into(), json!({}));
@@ -671,6 +674,9 @@ async fn live_copilot_responses_websocket_one_tiny_response() {
         current_providers: Arc::new(RwLock::new(HashMap::new())),
         provider_router: Arc::new(ProviderRouter::new(db.clone())),
         codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
+        alpha_search_sessions: Arc::new(
+            crate::proxy::alpha_search::AlphaSearchSessionStore::default(),
+        ),
         app_handle: None,
     };
     let provider = Provider::with_id(

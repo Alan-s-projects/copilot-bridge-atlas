@@ -267,7 +267,7 @@ impl ProxyServer {
         status
     }
 
-    fn build_router(&self) -> Router {
+    pub(crate) fn build_router(&self) -> Router {
         use super::endpoint_registry::{Endpoint, ENDPOINTS};
         let mut router = Router::new()
             .route("/health", get(handlers::health_check))

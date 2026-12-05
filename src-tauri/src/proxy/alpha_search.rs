@@ -11,13 +11,14 @@ use super::{
     handler_config::CODEX_PARSER_CONFIG,
     handler_context::RequestContext,
     providers::{
-        copilot_auth::{CopilotAuthError, CopilotAuthState, CopilotModel},
+        copilot_auth::{CopilotAuthError, CopilotModel},
         copilot_model_map::{is_selectable_model, transport_for, CopilotProtocol},
     },
     response_processor::{log_usage, read_decoded_body},
     server::ProxyState,
     ProxyError,
 };
+use crate::commands::CopilotAuthState;
 use axum::{http::HeaderMap, response::IntoResponse, Json};
 use chrono::{DateTime, FixedOffset, Utc};
 use indexmap::IndexMap;
@@ -1401,6 +1402,7 @@ mod tests {
                 copilot_model("gemini-4-neon", &["/chat/completions"]),
                 copilot_model("gpt-6-luna", &["/responses"]),
             ],
+            client: reqwest::Client::new(),
         };
 
         TEST_COPILOT

@@ -246,7 +246,12 @@ fn add_url_reference(
             if existing.title == existing.url && !source.title.trim().is_empty() {
                 existing.title = source.title.trim().to_string();
             }
-            if let Some(snippet) = source.snippet.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(snippet) = source
+                .snippet
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 existing.snippet = snippet.to_string();
             }
             return Some(existing.clone());
@@ -310,7 +315,9 @@ fn resolve_url_reference(
 
 fn get_snapshot(session: &mut SearchSession, ref_id: &str) -> Option<PageSnapshot> {
     let snapshot = session.snapshots.shift_remove(ref_id)?;
-    session.snapshots.insert(ref_id.to_string(), snapshot.clone());
+    session
+        .snapshots
+        .insert(ref_id.to_string(), snapshot.clone());
     Some(snapshot)
 }
 
@@ -385,7 +392,10 @@ fn render_snapshot(snapshot: &PageSnapshot, lineno: Option<usize>) -> String {
         .collect::<Vec<_>>()
         .join("\n");
 
-    let mut parts = vec![format!("Open {} ({})", snapshot.ref_id, snapshot.source.url)];
+    let mut parts = vec![format!(
+        "Open {} ({})",
+        snapshot.ref_id, snapshot.source.url
+    )];
     if !numbered.is_empty() {
         parts.push(numbered);
     }
@@ -1118,75 +1128,92 @@ pub async fn handle_copilot_alpha_search(
             .collect();
         let relevant_sources = if !cited.is_empty() { cited } else { sources };
 
-        state.alpha_search_sessions.update_session(&plan.session_id, |session| {
-            let mut remote_refs = Vec::new();
-            for source in &relevant_sources {
-                if let Some(entry) = add_url_reference(
-                    session,
-                    source,
-                    plan.turn_number,
-                    &mut plan.next_ref_index,
-                ) {
-                    plan.result_refs.insert(entry.url.clone(), entry.clone());
-                    remote_refs.push(entry);
-                }
-            }
-
-            if plan.remote_pages.is_empty() {
-                plan.output.push(answer_text.clone());
-                if !remote_refs.is_empty() {
-                    let lines = std::iter::once("Sources:".to_string())
-                        .chain(remote_refs.iter().map(|r| {
-                            format!("- [{}] {} — {}", r.ref_id, r.title, r.url)
-                        }))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    plan.output.push(lines);
-                }
-            } else {
-                let mut md_refs = Vec::new();
-                for link in extract_markdown_links(&answer_text) {
+        state
+            .alpha_search_sessions
+            .update_session(&plan.session_id, |session| {
+                let mut remote_refs = Vec::new();
+                for source in &relevant_sources {
                     if let Some(entry) = add_url_reference(
                         session,
-                        &link,
+                        source,
                         plan.turn_number,
                         &mut plan.next_ref_index,
                     ) {
-                        md_refs.push(entry);
+                        plan.result_refs.insert(entry.url.clone(), entry.clone());
+                        remote_refs.push(entry);
                     }
                 }
 
-                for (idx, page) in plan.remote_pages.iter().enumerate() {
-                    let target = add_url_reference(
-                        session,
-                        &WebSearchSource {
-                            url: page.source.url.clone(),
-                            title: page.source.title.clone(),
-                            snippet: Some(answer_text.clone()),
-                        },
-                        plan.turn_number,
-                        &mut plan.next_ref_index,
-                    )
-                    .unwrap_or_else(|| page.source.clone());
-                    plan.result_refs.insert(target.url.clone(), target.clone());
-
-                    let mut link_map: IndexMap<String, AlphaSearchTextResult> = IndexMap::new();
-                    for candidate in md_refs.iter().chain(remote_refs.iter()) {
-                        if candidate.url != target.url {
-                            link_map.entry(candidate.url.clone()).or_insert_with(|| candidate.clone());
+                if plan.remote_pages.is_empty() {
+                    plan.output.push(answer_text.clone());
+                    if !remote_refs.is_empty() {
+                        let lines = std::iter::once("Sources:".to_string())
+                            .chain(
+                                remote_refs
+                                    .iter()
+                                    .map(|r| format!("- [{}] {} — {}", r.ref_id, r.title, r.url)),
+                            )
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        plan.output.push(lines);
+                    }
+                } else {
+                    let mut md_refs = Vec::new();
+                    for link in extract_markdown_links(&answer_text) {
+                        if let Some(entry) = add_url_reference(
+                            session,
+                            &link,
+                            plan.turn_number,
+                            &mut plan.next_ref_index,
+                        ) {
+                            md_refs.push(entry);
                         }
                     }
-                    let links: Vec<AlphaSearchTextResult> = link_map.into_values().collect();
 
-                    if page.kind == "find" {
-                        let pattern = page.pattern.as_deref().unwrap_or("");
-                        plan.output.push(format!(
-                            "Find results for {} in {}:\n{answer_text}",
-                            serde_json::to_string(pattern).unwrap_or_else(|_| format!("\"{pattern}\"")),
-                            target.url
-                        ));
-                        if find_snapshot_by_url(session, &target.url).is_none() {
-                            add_snapshot(
+                    for (idx, page) in plan.remote_pages.iter().enumerate() {
+                        let target = add_url_reference(
+                            session,
+                            &WebSearchSource {
+                                url: page.source.url.clone(),
+                                title: page.source.title.clone(),
+                                snippet: Some(answer_text.clone()),
+                            },
+                            plan.turn_number,
+                            &mut plan.next_ref_index,
+                        )
+                        .unwrap_or_else(|| page.source.clone());
+                        plan.result_refs.insert(target.url.clone(), target.clone());
+
+                        let mut link_map: IndexMap<String, AlphaSearchTextResult> = IndexMap::new();
+                        for candidate in md_refs.iter().chain(remote_refs.iter()) {
+                            if candidate.url != target.url {
+                                link_map
+                                    .entry(candidate.url.clone())
+                                    .or_insert_with(|| candidate.clone());
+                            }
+                        }
+                        let links: Vec<AlphaSearchTextResult> = link_map.into_values().collect();
+
+                        if page.kind == "find" {
+                            let pattern = page.pattern.as_deref().unwrap_or("");
+                            plan.output.push(format!(
+                                "Find results for {} in {}:\n{answer_text}",
+                                serde_json::to_string(pattern)
+                                    .unwrap_or_else(|_| format!("\"{pattern}\"")),
+                                target.url
+                            ));
+                            if find_snapshot_by_url(session, &target.url).is_none() {
+                                add_snapshot(
+                                    session,
+                                    target,
+                                    plan.turn_number,
+                                    idx,
+                                    &answer_text,
+                                    links,
+                                );
+                            }
+                        } else {
+                            let snapshot = add_snapshot(
                                 session,
                                 target,
                                 plan.turn_number,
@@ -1194,21 +1221,11 @@ pub async fn handle_copilot_alpha_search(
                                 &answer_text,
                                 links,
                             );
+                            plan.output.push(render_snapshot(&snapshot, page.lineno));
                         }
-                    } else {
-                        let snapshot = add_snapshot(
-                            session,
-                            target,
-                            plan.turn_number,
-                            idx,
-                            &answer_text,
-                            links,
-                        );
-                        plan.output.push(render_snapshot(&snapshot, page.lineno));
                     }
                 }
-            }
-        });
+            });
     }
 
     if !plan.warnings.is_empty() {

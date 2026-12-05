@@ -993,6 +993,9 @@ mod tests {
             current_providers: Arc::new(RwLock::new(HashMap::new())),
             provider_router: Arc::new(ProviderRouter::new(db.clone())),
             codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
+            alpha_search_sessions: Arc::new(
+                crate::proxy::alpha_search::AlphaSearchSessionStore::default(),
+            ),
             app_handle: None,
         }
     }

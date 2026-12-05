@@ -2,6 +2,7 @@
 //!
 //! Local OpenAI-compatible HTTP server for GitHub Copilot.
 
+pub(crate) mod alpha_search;
 pub mod body_filter;
 pub(crate) mod claude;
 pub(crate) mod claude_protocol;

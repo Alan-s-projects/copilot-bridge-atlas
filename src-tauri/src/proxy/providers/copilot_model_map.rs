@@ -150,7 +150,7 @@ pub fn resolve_model(client_id: &str, models: &[CopilotModel]) -> Option<Resolve
     })
 }
 
-fn transport_for(model: &CopilotModel) -> Option<CopilotTransport> {
+pub(crate) fn transport_for(model: &CopilotModel) -> Option<CopilotTransport> {
     let supported = |expected: &[&str]| {
         model.supported_endpoints.iter().find_map(|endpoint| {
             let endpoint = endpoint.trim();

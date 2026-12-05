@@ -1057,6 +1057,20 @@ impl CopilotAuthManager {
         Ok(super::copilot_model_map::resolve_model(model_id, &models))
     }
 
+    pub async fn load_cached_models_for_account(
+        &self,
+        account_id: &str,
+    ) -> Result<Vec<CopilotModel>, CopilotAuthError> {
+        self.load_models_for_account(account_id, false).await
+    }
+
+    pub async fn load_cached_models(&self) -> Result<Vec<CopilotModel>, CopilotAuthError> {
+        match self.resolve_default_account_id().await {
+            Some(id) => self.load_models_for_account(&id, false).await,
+            None => Err(CopilotAuthError::GitHubTokenInvalid),
+        }
+    }
+
     /// Get available models for the default account.
     pub async fn fetch_models(&self) -> Result<Vec<CopilotModel>, CopilotAuthError> {
         match self.resolve_default_account_id().await {

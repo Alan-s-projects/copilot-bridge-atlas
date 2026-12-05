@@ -2,7 +2,7 @@ name: Atlas Release
 
 on:
   pull_request:
-    branches: [atlas]
+    branches: [master, atlas]
   push:
     tags:
       - "atlas-*"
@@ -37,10 +37,10 @@ jobs:
           if (-not (Test-Path -LiteralPath $notes -PathType Leaf)) {
             throw "Release notes are missing: $notes"
           }
-          git fetch --no-tags origin atlas
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the atlas branch.' }
+          git fetch --no-tags origin master
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch the master branch.' }
           git merge-base --is-ancestor HEAD FETCH_HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Release tag must point to a commit on atlas.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Release tag must point to a commit on master.' }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - uses: pnpm/action-setup@v4

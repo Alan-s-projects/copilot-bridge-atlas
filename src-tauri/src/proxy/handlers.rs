@@ -271,17 +271,68 @@ pub async fn handle_responses(
         .await
 }
 
-/// Handle Codex's standalone Alpha Search protocol as a semantic passthrough.
+/// Handle Codex's standalone Alpha Search protocol.
 ///
-/// Recent Codex clients send web-search commands to a dedicated endpoint instead
-/// of embedding them in a Responses request. Keep this path out of the
-/// Responses-to-Chat bridge: those formats cannot represent the Alpha
-/// Search protocol.
+/// GitHub Copilot does not expose a native `/alpha/search` endpoint, so for
+/// GitHub Copilot providers Atlas bridges `/alpha/search` commands onto a
+/// Copilot `/responses` `web_search` call (redirecting Chat-only models like
+/// Gemini 4 to a Responses-capable Copilot model). Other providers continue to
+/// pass `/alpha/search` through directly.
 pub async fn handle_alpha_search(
     State(state): State<ProxyState>,
     request: axum::extract::Request,
 ) -> Result<axum::response::Response, ProxyError> {
-    handle_codex_standalone_passthrough(state, request, "/alpha/search").await
+    let (parts, req_body) = request.into_parts();
+    let method = parts.method.clone();
+    let uri = parts.uri;
+    let mut headers = parts.headers;
+    let body =
+        read_codex_request_body(&mut headers, req_body, MAX_CODEX_REQUEST_BODY_BYTES).await?;
+
+    let mut ctx = RequestContext::new(&state, &body, &headers).await?;
+    if ctx.provider.is_github_copilot() {
+        return match super::alpha_search::handle_copilot_alpha_search(state, ctx, body, headers)
+            .await
+        {
+            Ok(response) => Ok(response),
+            Err(err) => Err(err),
+        };
+    }
+
+    let endpoint = endpoint_with_query(&uri, "/alpha/search");
+    let forwarder = ctx.create_forwarder(&state);
+    let mut result = match forwarder
+        .forward_request(
+            method,
+            &endpoint,
+            body,
+            headers,
+            &ctx.provider,
+            &mut ctx.reasoning_effort,
+        )
+        .await
+    {
+        Ok(result) => result,
+        Err(err) => {
+            ctx.diagnostics.proxy_failure("forward", &err).await;
+            return build_codex_proxy_error_response(&ctx, &endpoint, &err);
+        }
+    };
+
+    let connection_guard = result.connection_guard.take();
+    ctx.outbound_model = result.outbound_model.take();
+
+    let result = process_response(
+        result.response,
+        &ctx,
+        &state,
+        &CODEX_PARSER_CONFIG,
+        connection_guard,
+    )
+    .await;
+    ctx.diagnostics
+        .record_result("response_processing", result)
+        .await
 }
 
 /// Handle Codex's legacy Images API endpoint for built-in ImageGen.
@@ -1535,6 +1586,9 @@ mod tests {
                     current_providers: Arc::new(RwLock::new(HashMap::new())),
                     provider_router: Arc::new(ProviderRouter::new(db.clone())),
                     codex_chat_history: Arc::new(CodexChatHistoryStore::default()),
+                    alpha_search_sessions: Arc::new(
+                        crate::proxy::alpha_search::AlphaSearchSessionStore::default(),
+                    ),
                     app_handle: None,
                 };
                 let ctx = RequestContext {

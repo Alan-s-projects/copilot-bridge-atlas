@@ -360,6 +360,17 @@ fn provider_table<'a>(
         .ok_or_else(|| AppError::Message("The selected model provider must be a TOML table".into()))
 }
 
+fn features_table(
+    doc: &mut toml_edit::DocumentMut,
+) -> Result<&mut dyn toml_edit::TableLike, AppError> {
+    if !doc.contains_key("features") {
+        doc["features"] = toml_edit::Item::Table(toml_edit::Table::new());
+    }
+    doc["features"]
+        .as_table_like_mut()
+        .ok_or_else(|| AppError::Message("features must be a TOML table".into()))
+}
+
 fn config_diff(current: &str, proposed: &str) -> Vec<ConfigDiffLine> {
     // Line-ending differences must not obscure the actual connection changes.
     let current = current.replace("\r\n", "\n");
@@ -446,6 +457,16 @@ fn setup_suggestion(
         "model_provider",
         toml_edit::value(&id),
     );
+    set_connection_value(
+        copilot.as_table_mut(),
+        "web_search",
+        toml_edit::value("live"),
+    );
+    set_connection_value(
+        copilot.as_table_mut(),
+        "suppress_unstable_features_warning",
+        toml_edit::value(true),
+    );
     if let Some(catalog) = catalog {
         set_connection_value(
             copilot.as_table_mut(),
@@ -493,6 +514,8 @@ fn setup_suggestion(
         "supports_standalone_web_search",
         toml_edit::value(true),
     );
+    let features = features_table(&mut copilot)?;
+    set_connection_value(features, "standalone_web_search", toml_edit::value(true));
     let mut openai = current.clone();
     set_connection_value(
         openai.as_table_mut(),
@@ -1920,6 +1943,72 @@ command = "keep-me"
             .unwrap()
             .configured
         );
+    }
+
+    #[test]
+    fn copilot_suggestion_enables_live_standalone_web_search_and_keeps_other_features() {
+        let text = r#"model_provider = "copilot-bridge-atlas"
+web_search = "disabled"
+
+[features]
+memories = true
+standalone_web_search = false
+"#;
+        let preview = setup_suggestion(
+            text,
+            Path::new("config.toml"),
+            true,
+            "http://127.0.0.1:15722/v1",
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        let copilot = preview
+            .copilot_config
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap();
+        assert_eq!(copilot["web_search"].as_str(), Some("live"));
+        assert_eq!(
+            copilot["suppress_unstable_features_warning"].as_bool(),
+            Some(true)
+        );
+        assert_eq!(
+            copilot["model_providers"]["copilot-bridge-atlas"]["supports_standalone_web_search"]
+                .as_bool(),
+            Some(true)
+        );
+        assert_eq!(copilot["features"]["memories"].as_bool(), Some(true));
+        assert_eq!(
+            copilot["features"]["standalone_web_search"].as_bool(),
+            Some(true)
+        );
+
+        let openai = preview
+            .openai_config
+            .parse::<toml_edit::DocumentMut>()
+            .unwrap();
+        assert_eq!(openai["web_search"].as_str(), Some("disabled"));
+        assert_eq!(
+            openai["features"]["standalone_web_search"].as_bool(),
+            Some(false)
+        );
+        assert!(openai.get("suppress_unstable_features_warning").is_none());
+
+        let second = setup_suggestion(
+            &preview.copilot_config,
+            Path::new("config.toml"),
+            true,
+            "http://127.0.0.1:15722/v1",
+            None,
+            None,
+            false,
+        )
+        .unwrap();
+        assert!(second
+            .copilot_lines
+            .iter()
+            .all(|line| line.kind == "context"));
     }
 
     #[test]

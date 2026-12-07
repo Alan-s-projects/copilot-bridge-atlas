@@ -20,6 +20,7 @@ mod handlers;
 pub mod http_client;
 pub(crate) mod json_canonical;
 pub mod log_codes;
+pub(crate) mod payload_trim;
 pub mod provider_router;
 pub mod providers;
 pub mod response_processor;

@@ -905,7 +905,14 @@ fn build_codex_proxy_error_response(
 ) -> Result<axum::response::Response, ProxyError> {
     let status = axum::http::StatusCode::from_u16(map_proxy_error_to_status(error))
         .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
-    let body = codex_proxy_error_json(&ctx.provider.name, &ctx.request_model, endpoint, error);
+    let (outgoing_bytes, inline_images, inline_image_bytes) = ctx.diagnostics.payload_summary();
+    let body = codex_proxy_error_json_with_payload(
+        &ctx.provider.name,
+        &ctx.request_model,
+        endpoint,
+        error,
+        (outgoing_bytes > 0).then_some((outgoing_bytes, inline_images, inline_image_bytes)),
+    );
     let body = serde_json::to_vec(&body).map_err(|e| {
         log::error!("[Codex] Serialization proxy error body failed: {e}");
         ProxyError::Internal(format!("Failed to serialize proxy error: {e}"))
@@ -924,11 +931,22 @@ fn build_codex_proxy_error_response(
         })
 }
 
+#[cfg(test)]
 fn codex_proxy_error_json(
     provider_name: &str,
     request_model: &str,
     endpoint: &str,
     error: &ProxyError,
+) -> Value {
+    codex_proxy_error_json_with_payload(provider_name, request_model, endpoint, error, None)
+}
+
+fn codex_proxy_error_json_with_payload(
+    provider_name: &str,
+    request_model: &str,
+    endpoint: &str,
+    error: &ProxyError,
+    payload_summary: Option<(usize, usize, usize)>,
 ) -> Value {
     let (mut body, upstream_status) = match error {
         ProxyError::UpstreamError { status, body } => {
@@ -965,12 +983,22 @@ fn codex_proxy_error_json(
         // than the local 200 MB request limit. The upstream response is often
         // A whole section of nginx HTML is of no value to users. Here it is replaced with a clear pointer to the upstream + actionable guidance.
         // Avoid the recurring misunderstanding of "thinking that Copilot Bridge Atlas encapsulates nginx / is the fault of the local proxy".
+        let size_detail = match payload_summary {
+            Some((bytes, img_count, img_bytes)) => format!(
+                " Outgoing payload: {} bytes ({:.2} MiB); remaining inline images: {} ({} bytes).",
+                bytes,
+                bytes as f64 / (1024.0 * 1024.0),
+                img_count,
+                img_bytes,
+            ),
+            None => String::new(),
+        };
         format!(
             concat!(
                 "Upstream provider rejected the request with HTTP 413 (Payload Too Large). ",
                 "The request body exceeds the upstream gateway's size limit; this is the ",
                 "provider's server-side limit, not a Copilot Bridge Atlas limit. ",
-                "Provider: {provider}; model: {model}; endpoint: {endpoint}. ",
+                "Provider: {provider}; model: {model}; endpoint: {endpoint}.{size_detail} ",
                 "To recover, shrink the request: run /compact, remove large pasted logs or ",
                 "inline images, or ask the provider to raise its request body limit ",
                 "(e.g. nginx client_max_body_size)."
@@ -978,6 +1006,7 @@ fn codex_proxy_error_json(
             provider = provider_name,
             model = request_model,
             endpoint = endpoint,
+            size_detail = size_detail,
         )
     } else {
         let cause = error_obj
@@ -2381,5 +2410,17 @@ data: {\"id\":\"chatcmpl-real\",\"model\":\"m\",\"created\":42,\"choices\":[{\"i
         assert_eq!(body["error"]["provider"], "HCAI");
         assert_eq!(body["error"]["model"], "gpt-5.5");
         assert_eq!(body["error"]["endpoint"], "/responses");
+
+        let enriched = super::codex_proxy_error_json_with_payload(
+            "GitHub Copilot",
+            "gemini-4-neon",
+            "/responses",
+            &error,
+            Some((5_324_226, 23, 3_788_512)),
+        );
+        let enriched_msg = enriched["error"]["message"].as_str().unwrap();
+        assert!(enriched_msg.contains("5324226 bytes"));
+        assert!(enriched_msg.contains("5.08 MiB"));
+        assert!(enriched_msg.contains("remaining inline images: 23 (3788512 bytes)"));
     }
 }

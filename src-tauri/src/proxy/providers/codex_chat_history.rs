@@ -1,4 +1,5 @@
 use super::codex_chat_common::{is_empty_value, response_item_call_id};
+use crate::proxy::payload_trim::SessionImageWatermarkStore;
 use crate::proxy::sse::{strip_sse_field, SseBuffer};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
@@ -20,6 +21,7 @@ struct CodexChatHistoryInner {
     responses: HashMap<String, CachedResponse>,
     response_order: VecDeque<String>,
     call_index: HashMap<String, VecDeque<String>>,
+    image_watermarks: SessionImageWatermarkStore,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -45,6 +47,22 @@ pub struct CodexChatHistoryStore {
 }
 
 impl CodexChatHistoryStore {
+    pub(crate) async fn evicted_image_keys(&self, session_id: &str) -> Option<Vec<String>> {
+        let inner = self.inner.read().await;
+        inner
+            .image_watermarks
+            .evicted_keys(session_id)
+            .map(|keys| keys.to_vec())
+    }
+
+    pub(crate) async fn record_evicted_image_keys(&self, session_id: &str, keys: Vec<String>) {
+        if session_id.is_empty() || keys.is_empty() {
+            return;
+        }
+        let mut inner = self.inner.write().await;
+        inner.image_watermarks.record_evicted_keys(session_id, keys);
+    }
+
     pub async fn record_response(&self, response: &Value) -> usize {
         let Some(response_id) = response
             .get("id")

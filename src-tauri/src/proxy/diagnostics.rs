@@ -39,6 +39,8 @@ struct Details {
     streaming: bool,
     applied_effort: String,
     outgoing_bytes: usize,
+    inline_image_count: usize,
+    inline_image_bytes: usize,
     input_items: usize,
     tools: usize,
     tools_state: &'static str,
@@ -106,6 +108,15 @@ impl RequestDiagnostics {
         self.details().client = client;
     }
 
+    pub fn payload_summary(&self) -> (usize, usize, usize) {
+        let details = self.details();
+        (
+            details.outgoing_bytes,
+            details.inline_image_count,
+            details.inline_image_bytes,
+        )
+    }
+
     fn details(&self) -> std::sync::MutexGuard<'_, Details> {
         self.details
             .lock()
@@ -139,6 +150,7 @@ impl RequestDiagnostics {
         headers: &HeaderMap,
         body_bytes: &[u8],
     ) {
+        let image_stats = super::payload_trim::inspect_inline_images(body);
         let mut details = self.details();
         details.upstream_model = model
             .map(|value| safe_identifier(value, 96))
@@ -151,6 +163,8 @@ impl RequestDiagnostics {
             .map(|value| safe_identifier(value, 16))
             .unwrap_or_else(|| "none".into());
         details.outgoing_bytes = bytes;
+        details.inline_image_count = image_stats.count;
+        details.inline_image_bytes = image_stats.bytes;
         details.input_items = body
             .get("input")
             .or_else(|| body.get("messages"))

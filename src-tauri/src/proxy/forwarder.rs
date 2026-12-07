@@ -407,14 +407,50 @@ impl RequestForwarder {
             .map_err(ProxyError::Internal)?;
         // Retain the sent value even when the upstream returns an error.
         reasoning_effort.record_applied(&body);
-        let mut recovered = false;
-        loop {
-            let body_bytes = if matches!(method, http::Method::GET | http::Method::HEAD) {
-                Vec::new()
+        // Proactive soft-cap trim on Chat Completions (with sticky per-session
+        // eviction watermark) to stay below GitHub Copilot's ~5 MiB body cap
+        // while keeping the prompt-cache prefix stable across turns.
+        let mut body_bytes = if matches!(method, http::Method::GET | http::Method::HEAD) {
+            Vec::new()
+        } else {
+            serde_json::to_vec(&body).map_err(|error| ProxyError::Internal(error.to_string()))?
+        };
+        if chat && method == http::Method::POST {
+            let sticky_keys = if self.session_client_provided {
+                self.codex_chat_history
+                    .evicted_image_keys(&self.session_id)
+                    .await
             } else {
-                serde_json::to_vec(&body)
-                    .map_err(|error| ProxyError::Internal(error.to_string()))?
+                None
             };
+            let initial_bytes = body_bytes.len();
+            let (report, new_keys) = super::payload_trim::apply_proactive_chat_trim(
+                &mut body,
+                initial_bytes,
+                super::payload_trim::CHAT_COMPLETIONS_SOFT_BODY_LIMIT_BYTES,
+                sticky_keys.as_deref(),
+            );
+            if report.changed() {
+                if self.session_client_provided && !new_keys.is_empty() {
+                    self.codex_chat_history
+                        .record_evicted_image_keys(&self.session_id, new_keys)
+                        .await;
+                }
+                body_bytes = serde_json::to_vec(&body)
+                    .map_err(|error| ProxyError::Internal(error.to_string()))?;
+                log::warn!(
+                    "[Copilot] Trimmed {} inline image(s) (tool={}, user={}) before Chat Completions send: {} -> {} bytes",
+                    report.trimmed_images,
+                    report.trimmed_tool_images,
+                    report.trimmed_user_images,
+                    initial_bytes,
+                    body_bytes.len(),
+                );
+            }
+        }
+        let mut recovered = false;
+        let mut payload_trimmed_on_413 = false;
+        loop {
             let outgoing_bytes = body_bytes.len();
             if let Some(diagnostics) = &self.diagnostics {
                 let transport = match upstream_format {
@@ -442,7 +478,7 @@ impl RequestForwarder {
             for (name, value) in &outgoing {
                 request = request.header(name, value);
             }
-            let request = request.body(body_bytes);
+            let request = request.body(std::mem::take(&mut body_bytes));
             if let Some(active) = active {
                 active
                     .update(outbound_model.as_deref(), reasoning_effort)
@@ -509,7 +545,43 @@ impl RequestForwarder {
                          without reasoning or item IDs, preserving visible history"
                     );
                         body = retry;
+                        body_bytes = serde_json::to_vec(&body)
+                            .map_err(|error| ProxyError::Internal(error.to_string()))?;
                         recovered = true;
+                        continue;
+                    }
+                }
+                if status == 413
+                    && !payload_trimmed_on_413
+                    && method == http::Method::POST
+                    && upstream_format.is_some()
+                {
+                    let target_soft =
+                        chat.then_some(super::payload_trim::CHAT_COMPLETIONS_SOFT_BODY_LIMIT_BYTES);
+                    let (report, new_keys) = super::payload_trim::trim_for_upstream_413(
+                        &mut body,
+                        upstream_format,
+                        target_soft,
+                        outgoing_bytes,
+                    );
+                    if report.changed() {
+                        if chat && self.session_client_provided && !new_keys.is_empty() {
+                            self.codex_chat_history
+                                .record_evicted_image_keys(&self.session_id, new_keys)
+                                .await;
+                        }
+                        body_bytes = serde_json::to_vec(&body)
+                            .map_err(|error| ProxyError::Internal(error.to_string()))?;
+                        log::warn!(
+                            "[Copilot] Upstream rejected request with HTTP 413; trimmed {} inline image(s) \
+                             (tool={}, user={}) and retrying once: {} -> {} bytes",
+                            report.trimmed_images,
+                            report.trimmed_tool_images,
+                            report.trimmed_user_images,
+                            outgoing_bytes,
+                            body_bytes.len(),
+                        );
+                        payload_trimmed_on_413 = true;
                         continue;
                     }
                 }
@@ -3122,6 +3194,123 @@ mod tests {
                     assert_sent_request(&captured[0], &request, protocol);
                 }
             }
+        }
+
+        #[tokio::test]
+        async fn copilot_http_413_trims_older_tool_images_and_retries_once() {
+            let big_img = format!("data:image/jpeg;base64,{}", "B".repeat(20_000));
+            let request = json!({
+                "model": "gpt-6-astra",
+                "stream": false,
+                "input": [
+                    {"role": "user", "content": "Inspect Dev Box"},
+                    {"type": "function_call", "call_id": "call_1", "name": "screenshot", "arguments": "{}"},
+                    {"type": "function_call_output", "call_id": "call_1", "output": [{"type": "input_image", "image_url": big_img}]},
+                    {"type": "function_call", "call_id": "call_2", "name": "screenshot", "arguments": "{}"},
+                    {"type": "function_call_output", "call_id": "call_2", "output": [{"type": "input_image", "image_url": big_img}]},
+                    {"type": "function_call", "call_id": "call_3", "name": "screenshot", "arguments": "{}"},
+                    {"type": "function_call_output", "call_id": "call_3", "output": [{"type": "input_image", "image_url": big_img}]}
+                ]
+            });
+            for protocol in [CopilotProtocol::Chat, CopilotProtocol::Responses] {
+                let ok_reply = match protocol {
+                    CopilotProtocol::Chat => json!({
+                        "id": "chatcmpl_413_ok",
+                        "model": "gpt-6-astra",
+                        "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+                    }),
+                    CopilotProtocol::Responses => json!({
+                        "id": "resp_413_ok",
+                        "model": "gpt-6-astra",
+                        "status": "completed",
+                        "output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "ok"}]}],
+                        "usage": {"input_tokens": 10, "output_tokens": 2}
+                    }),
+                };
+                let upstream = mock_sequence_upstream(
+                    vec![
+                        (
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            Bytes::from_static(b"Request Entity Too Large\n"),
+                        ),
+                        (StatusCode::OK, Bytes::from(ok_reply.to_string())),
+                    ],
+                    HeaderMap::from_iter([(
+                        http::header::CONTENT_TYPE,
+                        HeaderValue::from_static("application/json"),
+                    )]),
+                )
+                .await;
+                let (forwarder, provider) = fixture(&upstream, protocol);
+                let result = forwarder
+                    .forward_request(
+                        http::Method::POST,
+                        "/responses",
+                        request.clone(),
+                        client_headers(),
+                        &provider,
+                        &mut ReasoningEffort::default(),
+                    )
+                    .await
+                    .expect("413 with historical tool images should recover on retry");
+                assert_eq!(result.response.status(), StatusCode::OK);
+                drop(result);
+                wait_until_inactive(&forwarder).await;
+
+                let captured = upstream.requests.lock().await.clone();
+                assert_eq!(
+                    captured.len(),
+                    2,
+                    "expected initial 413 + one trimmed retry"
+                );
+                assert_eq!(
+                    crate::proxy::payload_trim::inspect_inline_images(&captured[0].body).count,
+                    3
+                );
+                assert_eq!(
+                    crate::proxy::payload_trim::inspect_inline_images(&captured[1].body).count,
+                    1,
+                    "retry should keep only the newest tool image"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn copilot_http_413_without_images_does_not_retry() {
+            let request = json!({
+                "model": "gpt-6-astra",
+                "stream": false,
+                "input": [{"role": "user", "content": "pure text payload"}]
+            });
+            let upstream = mock_upstream(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                HeaderMap::from_iter([(
+                    http::header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/plain"),
+                )]),
+                Bytes::from_static(b"Request Entity Too Large\n"),
+            )
+            .await;
+            let (forwarder, provider) = fixture(&upstream, CopilotProtocol::Chat);
+            let err = forwarder
+                .forward_request(
+                    http::Method::POST,
+                    "/responses",
+                    request,
+                    client_headers(),
+                    &provider,
+                    &mut ReasoningEffort::default(),
+                )
+                .await
+                .err()
+                .expect("pure-text 413 should fail immediately without retrying");
+            match err {
+                ProxyError::UpstreamError { status, .. } => assert_eq!(status, 413),
+                other => panic!("unexpected error: {other}"),
+            }
+            wait_until_inactive(&forwarder).await;
+            assert_eq!(upstream.requests.lock().await.len(), 1);
         }
     }
 }

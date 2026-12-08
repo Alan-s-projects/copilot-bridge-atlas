@@ -3312,5 +3312,72 @@ mod tests {
             wait_until_inactive(&forwarder).await;
             assert_eq!(upstream.requests.lock().await.len(), 1);
         }
+
+        #[tokio::test]
+        async fn copilot_chat_sanitizes_malformed_historical_tool_arguments_before_send() {
+            let truncated = format!("{{\"cmd\":\"echo {}\"", "\\}".repeat(2048));
+            let request = json!({
+                "model": "gpt-6-astra",
+                "stream": false,
+                "tools": [
+                    {
+                        "type": "function",
+                        "name": "exec_command",
+                        "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}
+                    }
+                ],
+                "input": [
+                    {"role": "user", "content": "run check"},
+                    {"type": "function_call", "call_id": "call_bad", "name": "exec_command", "arguments": truncated},
+                    {"type": "function_call_output", "call_id": "call_bad", "output": "failed to parse function arguments: EOF while parsing a string"},
+                    {"role": "user", "content": "continue"}
+                ]
+            });
+            let ok_reply = json!({
+                "id": "chatcmpl_sanitized_ok",
+                "model": "gpt-6-astra",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "recovered"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2}
+            });
+            let upstream = mock_upstream(
+                StatusCode::OK,
+                HeaderMap::from_iter([(
+                    http::header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/json"),
+                )]),
+                Bytes::from(ok_reply.to_string()),
+            )
+            .await;
+            let (forwarder, provider) = fixture(&upstream, CopilotProtocol::Chat);
+            let result = forwarder
+                .forward_request(
+                    http::Method::POST,
+                    "/responses",
+                    request,
+                    client_headers(),
+                    &provider,
+                    &mut ReasoningEffort::default(),
+                )
+                .await
+                .expect("malformed historical arguments should be sanitized before upstream send");
+            assert_eq!(result.response.status(), StatusCode::OK);
+            drop(result);
+            wait_until_inactive(&forwarder).await;
+
+            let captured = upstream.requests.lock().await.clone();
+            assert_eq!(captured.len(), 1);
+            let messages = captured[0].body["messages"].as_array().unwrap();
+            let tool_call = messages
+                .iter()
+                .find_map(|message| message.get("tool_calls").and_then(Value::as_array))
+                .and_then(|calls| calls.first())
+                .expect("expected sanitized assistant tool_call");
+            assert_eq!(tool_call["id"], "call_bad");
+            assert_eq!(tool_call["function"]["arguments"], "{}");
+            assert!(messages.iter().any(|message| message["role"] == "tool"
+                && message["tool_call_id"] == "call_bad"
+                && message["content"]
+                    == "failed to parse function arguments: EOF while parsing a string"));
+        }
     }
 }

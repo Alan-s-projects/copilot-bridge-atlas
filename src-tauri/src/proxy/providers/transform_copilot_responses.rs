@@ -415,6 +415,26 @@ mod tests {
     }
 
     #[test]
+    fn sanitizes_malformed_historical_function_call_arguments() {
+        let mut body = json!({
+            "model": "grok-4.7",
+            "tools": [
+                {"type": "function", "name": "exec_command", "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}}
+            ],
+            "input": [
+                {"type": "function_call", "call_id": "call_bad", "name": "exec_command", "arguments": "{\"cmd\":\"unterminated"},
+                {"type": "function_call_output", "call_id": "call_bad", "output": "failed to parse function arguments"}
+            ]
+        });
+        adapt_request(&mut body).unwrap();
+        assert_eq!(body["input"][0]["arguments"], "{}");
+        assert_eq!(
+            body["input"][1]["output"],
+            "failed to parse function arguments"
+        );
+    }
+
+    #[test]
     fn omits_tool_selection_only_when_no_tools_can_be_sent() {
         for tools in [None, Some(json!([])), Some(Value::Null)] {
             for choice in [

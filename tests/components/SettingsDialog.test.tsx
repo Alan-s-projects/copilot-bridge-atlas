@@ -46,19 +46,6 @@ vi.mock("@/components/settings/WindowSettings", () => ({
 vi.mock("@/components/settings/ProxyTabContent", () => ({
   ProxyTabContent: () => <div>Proxy settings</div>,
 }));
-vi.mock("@/components/settings/BackupListSection", () => ({
-  BackupListSection: ({
-    onSettingsChange,
-  }: {
-    onSettingsChange: (updates: { backupRetainCount: number }) => void;
-  }) => (
-    <div>
-      <button onClick={() => onSettingsChange({ backupRetainCount: 7 })}>
-        Change backup retention
-      </button>
-    </div>
-  ),
-}));
 vi.mock("@/components/settings/AuthCenterPanel", () => ({
   AuthCenterPanel: () => <div>Auth settings</div>,
 }));
@@ -181,7 +168,7 @@ describe("SettingsPage", () => {
     );
   });
 
-  it("places backup and diagnostic logs below About without an Advanced tab", async () => {
+  it("shows About without an Advanced tab or database backup section", async () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
     const sidebar = screen.getByRole("navigation");
@@ -204,14 +191,10 @@ describe("SettingsPage", () => {
     const about = within(
       screen.getByRole("region", { name: "Settings content" }),
     ).getByText("About");
-    const backupHeading = screen.getByRole("heading", {
-      name: "Backup & Restore",
-    });
+    expect(about).toBeVisible();
     expect(
-      about.compareDocumentPosition(backupHeading) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(backupHeading).toBeVisible();
+      screen.queryByRole("heading", { name: "Backup & Restore" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Backup & Restore/ }),
     ).not.toBeInTheDocument();
@@ -221,13 +204,6 @@ describe("SettingsPage", () => {
     expect(
       screen.queryByRole("button", { name: "common.save" }),
     ).not.toBeInTheDocument();
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Change backup retention" }),
-    );
-    expect(mocks.autoSaveSettings).toHaveBeenCalledWith({
-      backupRetainCount: 7,
-    });
   });
 });
 

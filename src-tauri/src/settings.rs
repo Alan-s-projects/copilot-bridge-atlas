@@ -4,7 +4,7 @@ use std::sync::{OnceLock, RwLock};
 
 use crate::{AppError, Database};
 
-/// Database-backed app preferences included in SQL exports and database backups.
+/// Database-backed app preferences.
 /// Missing selections mean all current columns; no browser-local storage is used.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -67,10 +67,6 @@ pub struct AppSettings {
     pub usage_dashboard_refresh_interval_ms: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_provider_codex: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub backup_interval_hours: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub backup_retain_count: Option<u32>,
 }
 
 impl AppSettings {
@@ -119,6 +115,7 @@ pub fn update_settings(settings: AppSettings) -> Result<(), AppError> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn reload_settings() -> Result<(), AppError> {
     let settings = AppSettings::load_from_file();
     *settings_store()
@@ -150,14 +147,6 @@ pub fn get_effective_current_provider(db: &Database) -> Result<Option<String>, A
         set_current_provider(None)?;
     }
     db.get_current_provider("codex")
-}
-
-pub fn effective_backup_interval_hours() -> u32 {
-    get_settings().backup_interval_hours.unwrap_or(24)
-}
-
-pub fn effective_backup_retain_count() -> usize {
-    get_settings().backup_retain_count.unwrap_or(10).max(1) as usize
 }
 
 #[cfg(test)]

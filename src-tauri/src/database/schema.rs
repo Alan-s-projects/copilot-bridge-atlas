@@ -298,6 +298,7 @@ CREATE TABLE IF NOT EXISTS usage_daily_rollups (
             .map_err(|error| AppError::Database(error.to_string()))
     }
 
+    #[cfg(test)]
     pub(crate) fn table_exists(conn: &Connection, table: &str) -> Result<bool, AppError> {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",

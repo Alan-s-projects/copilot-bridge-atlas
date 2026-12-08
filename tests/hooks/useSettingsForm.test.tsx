@@ -12,13 +12,13 @@ beforeEach(() => useSettingsQueryMock.mockReset());
 describe("application settings form", () => {
   it("loads the app preferences and preserves unrelated values when editing", () => {
     useSettingsQueryMock.mockReturnValue({
-      data: { backupRetainCount: 8 },
+      data: { usageDashboardRefreshIntervalMs: 15000 },
       isLoading: false,
     });
     const { result } = renderHook(() => useSettingsForm());
     act(() => result.current.updateSettings({ launchOnStartup: true }));
     expect(result.current.settings).toEqual({
-      backupRetainCount: 8,
+      usageDashboardRefreshIntervalMs: 15000,
       launchOnStartup: true,
     });
   });

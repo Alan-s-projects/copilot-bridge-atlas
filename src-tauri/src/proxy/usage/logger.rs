@@ -695,7 +695,7 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_metadata_round_trips_through_logs_api_and_sql_backup() -> Result<(), AppError> {
+    fn reasoning_metadata_round_trips_through_logs_api() -> Result<(), AppError> {
         use crate::services::usage_stats::LogFilters;
 
         let db = Database::memory()?;
@@ -724,13 +724,6 @@ mod tests {
             logger.log_request(&log)?;
         }
         assert_eq!(db.get_request_logs(&LogFilters::default(), 0, 20)?.total, 4);
-        let restored = rusqlite::Connection::open_in_memory()?;
-        restored.execute_batch(&db.export_sql_string()?)?;
-        let pair: (String, String) = restored.query_row(
-            "SELECT requested_reasoning_effort, applied_reasoning_effort FROM proxy_request_logs WHERE request_id = 'fallback'",
-            [], |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        assert_eq!(pair, ("ultra".into(), "max".into()));
         Ok(())
     }
 

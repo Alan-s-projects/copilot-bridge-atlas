@@ -10,13 +10,11 @@ import {
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  SettingsSection,
   settingsSidebarClassName,
   settingsSidebarItemClassName,
 } from "@/components/ui/settings-section";
 import { ThemeSettings } from "@/components/settings/ThemeSettings";
 import { WindowSettings } from "@/components/settings/WindowSettings";
-import { BackupListSection } from "@/components/settings/BackupListSection";
 import { AboutSection } from "@/components/settings/AboutSection";
 import { ReleaseUpdateBadge } from "@/components/settings/ReleaseUpdateBadge";
 import { ProxyTabContent } from "@/components/settings/ProxyTabContent";
@@ -153,19 +151,6 @@ export function SettingsPage({
             </TabsContent>
             <TabsContent value="about" className="mt-0 space-y-6">
               <AboutSection availableReleaseVersion={availableReleaseVersion} />
-              {settings && (
-                <SettingsSection
-                  title={t("settings.about.backup.title", {
-                    defaultValue: "Backup & Restore",
-                  })}
-                >
-                  <BackupListSection
-                    backupIntervalHours={settings.backupIntervalHours}
-                    backupRetainCount={settings.backupRetainCount}
-                    onSettingsChange={handleAutoSave}
-                  />
-                </SettingsSection>
-              )}
             </TabsContent>
           </div>
         </Tabs>

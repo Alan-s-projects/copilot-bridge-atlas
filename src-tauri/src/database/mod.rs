@@ -1,6 +1,5 @@
-//! SQLite storage for the Copilot provider, proxy, usage history, and backups.
+//! SQLite storage for the Copilot provider, proxy, and usage history.
 
-pub(crate) mod backup;
 mod dao;
 mod schema;
 
@@ -78,16 +77,8 @@ impl Database {
             log::warn!("Failed to sync local model pricing file: {e}");
         }
 
-        // Startup cleanup: prune old logs and reclaim space
-        if let Err(e) = db.rollup_and_prune(30) {
-            log::warn!("Startup rollup_and_prune failed: {e}");
-        }
-        // Reclaim disk space after cleanup
-        {
-            let conn = lock_conn!(db.conn);
-            if let Err(e) = conn.execute_batch("PRAGMA incremental_vacuum;") {
-                log::warn!("Startup incremental vacuum failed: {e}");
-            }
+        if let Err(e) = db.run_maintenance() {
+            log::warn!("Startup database maintenance failed: {e}");
         }
 
         Ok(db)
@@ -169,7 +160,6 @@ impl Database {
             log::info!(
                 "Detected auto_vacuum={mode}, rebuilding database to enable incremental vacuum"
             );
-            self.backup_database_file()?;
         }
 
         let rebuilt = {
@@ -184,5 +174,25 @@ impl Database {
         }
 
         Ok(rebuilt)
+    }
+
+    /// Roll up and prune request details older than 30 days, then reclaim freed pages.
+    pub(crate) fn run_maintenance(&self) -> Result<(), AppError> {
+        let reclaimed_rows = match self.rollup_and_prune(30) {
+            Ok(deleted) => deleted,
+            Err(e) => {
+                log::warn!("Database rollup_and_prune failed: {e}");
+                0
+            }
+        };
+
+        if reclaimed_rows > 0 {
+            let conn = lock_conn!(self.conn);
+            if let Err(e) = conn.execute_batch("PRAGMA incremental_vacuum;") {
+                log::warn!("Database incremental vacuum failed: {e}");
+            }
+        }
+
+        Ok(())
     }
 }

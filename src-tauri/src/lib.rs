@@ -303,22 +303,17 @@ pub fn run() {
                     "providerId": copilot_bridge::current(&state.db).unwrap_or_default()
                 }));
 
-                // Periodic backup check (on startup)
-                if let Err(e) = state.db.periodic_backup_if_needed() {
-                    log::warn!("Periodic backup failed on startup: {e}");
-                }
-
-                // Periodic maintenance timer: run once per day while the app is running
+                // Periodic maintenance timer: roll up and prune old logs once per day while running
                 let db_for_timer = state.db.clone();
                 tauri::async_runtime::spawn(async move {
                     const PERIODIC_MAINTENANCE_INTERVAL_SECS: u64 = 24 * 60 * 60;
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(
                         PERIODIC_MAINTENANCE_INTERVAL_SECS,
                     ));
-                    interval.tick().await; // skip immediate first tick (already checked above)
+                    interval.tick().await; // skip immediate first tick (already ran in Database::init)
                     loop {
                         interval.tick().await;
-                        if let Err(e) = db_for_timer.periodic_backup_if_needed() {
+                        if let Err(e) = db_for_timer.run_maintenance() {
                             log::warn!("Periodic maintenance timer failed: {e}");
                         }
                     }
@@ -351,12 +346,6 @@ pub fn run() {
             commands::check_for_updates,
             commands::get_available_release_version,
             commands::copy_text_to_clipboard,
-            commands::create_db_backup,
-            commands::list_db_backups,
-            commands::restore_db_backup,
-            commands::rename_db_backup,
-            commands::delete_db_backup,
-            commands::import_config_from_file,
             commands::set_auto_launch,
             commands::start_proxy_server,
             commands::stop_proxy_server,

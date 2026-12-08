@@ -21,7 +21,7 @@ Connection proposals use the generated per-model catalog for context limits and 
 
 An upstream HTTP 408 is reported separately from Atlas's own timeout. For repeated request-body timeouts in a long conversation, reduce the context or continue in a new chat with a short handoff. Native Codex requests retain their history and compaction settings. The Claude Messages gateway has a default-on image-history budget: it replaces eligible older tool images with explicit markers only when over budget, preserving user attachments and the latest tool-result batch. See [Messages image history](claude-gateway.md#image-history-budget).
 
-In Usage → Request Logs, failed status codes open a centered detail dialog. Failed requests retain up to 32 KiB each of the outbound Copilot request body and upstream response body, plus up to 8 KiB of headers on each side. A `response.failed` event inside an HTTP 200 stream is saved as the response body and shown with upstream status 200 and history status 502. Long request bodies retain the first and last 16 KiB with an omission marker. Common credential-bearing headers are redacted; bodies and other headers can contain conversation text or credentials. Bounded snapshots are stored in Atlas's local database and written as escaped lines under the same Atlas ID in the file log. Database backups include the snapshots; the usual 30-day request-detail pruning removes their database rows. Treat the file log and backups as sensitive.
+In Usage → Request Logs, failed status codes open a centered detail dialog. Failed requests retain up to 32 KiB each of the outbound Copilot request body and upstream response body, plus up to 8 KiB of headers on each side. A `response.failed` event inside an HTTP 200 stream is saved as the response body and shown with upstream status 200 and history status 502. Long request bodies retain the first and last 16 KiB with an omission marker. Common credential-bearing headers are redacted; bodies and other headers can contain conversation text or credentials. Bounded snapshots are stored in Atlas's local database and written as escaped lines under the same Atlas ID in the file log. The usual 30-day request-detail pruning removes their database rows. Treat the file log and local database as sensitive.
 
 ### Pages
 
@@ -29,7 +29,7 @@ In Usage → Request Logs, failed status codes open a centered detail dialog. Fa
 - **Usage:** a compact summary of cost, tokens, and requests, with token and request details, history, grouped cost/rate/token charts, model statistics, and searchable model pricing. Date range, chart grouping, and table column selections auto-save; all three charts share the header's model and date filters. Usage-range warnings identify models without a matching bundled or custom price and include fresh input, output, cache hits, and cache-hit rate. Historical recorded costs are preserved. Imported conversation totals are excluded. Token costs are estimates, not a Copilot subscription bill.
 - **Connect:** configuration detection, comparison, copying, and a context-window option.
 - **Routing:** existing Responses API and Messages API listener controls, plus collapsed endpoint directories. Each endpoint expands to a short description and sample input/output. The directory shares the backend route registry; see [native APIs](api-endpoints.md).
-- **Settings:** appearance/startup, outbound networking, GitHub authentication, unified model catalog, local backups, and About.
+- **Settings:** appearance/startup, outbound networking, GitHub authentication, unified model catalog, and About.
 
 The application checks for a newer stable Atlas release on startup. Settings in
 the main navigation and About in the Settings sidebar show compact **1** badges
@@ -48,7 +48,7 @@ shape counts, response size, and allowlisted upstream correlation IDs. Failures
 also record a bounded diagnostic summary and four escaped request/response
 snapshot lines at Warn level. The same `atlas_id` identifies the failed request
 in Usage history. Request and response bodies in the file log can include prompts,
-tool output, or echoed credentials; handle logs and backups as sensitive data.
+tool output, or echoed credentials; handle logs and the local database as sensitive data.
 
 Overview and Usage share the same summary component. Request logs, stored costs, and editable per-model prices retain precision. Average latency includes individual requests and weighted daily rollups for the selected range.
 
@@ -90,7 +90,7 @@ tool-result data remain supported; native Responses forwarding is unchanged.
 - Database: `copilot-bridge-atlas.db`
 - Generated catalog: `copilot-model-catalog.json` inside the data directory
 
-The app uses its own installer identity, settings, logs, startup entry, and WebView profile. Atlas 6 creates its database in its data directory with its own application ID and schema version 1. Its backups can be restored through Settings → Backup & Restore.
+The app uses its own installer identity, settings, logs, startup entry, and WebView profile. Atlas creates its database in its data directory with its own application ID and schema version 1, and automatically rolls up and prunes request details older than 30 days.
 
 Start-menu and desktop shortcuts use the installed executable's embedded icon.
 They retain the application ID used by the running process, so taskbar pins do

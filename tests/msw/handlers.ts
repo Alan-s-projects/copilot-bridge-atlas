@@ -59,5 +59,4 @@ export const handlers = [
     }),
   ),
   http.post(`${root}/set_auto_launch`, () => success(true)),
-  http.post(`${root}/list_db_backups`, () => success([])),
 ];

@@ -2,13 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Settings } from "@/types";
 import type { TrendGrouping, UsageRangeSelection } from "@/types/usage";
 
-interface ConfigTransferResult {
-  success: boolean;
-  message: string;
-  backupId?: string;
-  warning?: string;
-}
-
 export const settingsApi = {
   async getUsageDateRange(): Promise<UsageRangeSelection> {
     return await invoke("get_usage_date_range");
@@ -47,10 +40,6 @@ export const settingsApi = {
     return await invoke("save_settings", { settings });
   },
 
-  async importConfigFromFile(filePath: string): Promise<ConfigTransferResult> {
-    return await invoke("import_config_from_file", { filePath });
-  },
-
   async checkUpdates(): Promise<void> {
     await invoke("check_for_updates");
   },
@@ -83,31 +72,3 @@ export interface UsageTableColumns {
 }
 
 export type UsageTableName = keyof UsageTableColumns;
-
-interface BackupEntry {
-  filename: string;
-  sizeBytes: number;
-  createdAt: string;
-}
-
-export const backupsApi = {
-  async createDbBackup(): Promise<string> {
-    return await invoke("create_db_backup");
-  },
-
-  async listDbBackups(): Promise<BackupEntry[]> {
-    return await invoke("list_db_backups");
-  },
-
-  async restoreDbBackup(filename: string): Promise<string> {
-    return await invoke("restore_db_backup", { filename });
-  },
-
-  async renameDbBackup(oldFilename: string, newName: string): Promise<string> {
-    return await invoke("rename_db_backup", { oldFilename, newName });
-  },
-
-  async deleteDbBackup(filename: string): Promise<void> {
-    await invoke("delete_db_backup", { filename });
-  },
-};

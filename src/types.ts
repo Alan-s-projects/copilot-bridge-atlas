@@ -41,6 +41,4 @@ export interface Settings {
   launchOnStartup?: boolean;
   usageDashboardRefreshIntervalMs?: number;
   currentProviderCodex?: string;
-  backupIntervalHours?: number;
-  backupRetainCount?: number;
 }

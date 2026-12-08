@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   stored = {
     launchOnStartup: false,
-    backupRetainCount: 10,
+    currentProviderCodex: "copilot",
     usageDashboardRefreshIntervalMs: 30000,
   };
   api.get.mockImplementation(async () => ({ ...stored }));
@@ -79,7 +79,9 @@ describe("settings persistence", () => {
     let first!: ReturnType<typeof result.current.autoSaveSettings>;
     let second!: ReturnType<typeof result.current.autoSaveSettings>;
     act(() => {
-      first = result.current.autoSaveSettings({ backupRetainCount: 5 });
+      first = result.current.autoSaveSettings({
+        currentProviderCodex: "copilot-alt",
+      });
       second = result.current.autoSaveSettings({
         usageDashboardRefreshIntervalMs: 0,
       });
@@ -87,7 +89,7 @@ describe("settings persistence", () => {
 
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(result.current.settings).toMatchObject({
-      backupRetainCount: 5,
+      currentProviderCodex: "copilot-alt",
       usageDashboardRefreshIntervalMs: 0,
     });
     await act(async () => {
@@ -96,7 +98,7 @@ describe("settings persistence", () => {
     });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(api.save.mock.calls[1][0]).toMatchObject({
-      backupRetainCount: 5,
+      currentProviderCodex: "copilot-alt",
       usageDashboardRefreshIntervalMs: 0,
     });
     expect(result.current.settings?.usageDashboardRefreshIntervalMs).toBe(0);
@@ -107,7 +109,7 @@ describe("settings persistence", () => {
       await second;
     });
     expect(stored).toMatchObject({
-      backupRetainCount: 5,
+      currentProviderCodex: "copilot-alt",
       usageDashboardRefreshIntervalMs: 0,
     });
     expect(result.current.isSaving).toBe(false);
@@ -126,7 +128,7 @@ describe("settings persistence", () => {
     let second!: ReturnType<typeof result.current.autoSaveSettings>;
     act(() => {
       first = result.current
-        .autoSaveSettings({ backupRetainCount: 5 })
+        .autoSaveSettings({ currentProviderCodex: "copilot-alt" })
         .catch((error: unknown) => error);
     });
     act(() => {
@@ -140,10 +142,10 @@ describe("settings persistence", () => {
       await first;
       await second;
     });
-    expect(stored.backupRetainCount).toBe(10);
+    expect(stored.currentProviderCodex).toBe("copilot");
     expect(stored.usageDashboardRefreshIntervalMs).toBe(0);
     expect(result.current.settings).toMatchObject({
-      backupRetainCount: 10,
+      currentProviderCodex: "copilot",
       usageDashboardRefreshIntervalMs: 0,
     });
   });
@@ -160,7 +162,7 @@ describe("settings persistence", () => {
     let first!: ReturnType<typeof firstPage.result.current.autoSaveSettings>;
     act(() => {
       first = firstPage.result.current.autoSaveSettings({
-        backupRetainCount: 5,
+        currentProviderCodex: "copilot-alt",
       });
     });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
@@ -180,7 +182,7 @@ describe("settings persistence", () => {
       await second;
     });
     expect(stored).toMatchObject({
-      backupRetainCount: 5,
+      currentProviderCodex: "copilot-alt",
       usageDashboardRefreshIntervalMs: 0,
     });
   });

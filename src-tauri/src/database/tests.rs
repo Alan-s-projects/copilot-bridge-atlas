@@ -416,3 +416,44 @@ fn archive_client_usage_migration_preserves_unattributed_history() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn run_maintenance_rolls_up_and_prunes_old_request_logs() -> Result<(), AppError> {
+    let db = Database::memory()?;
+    let old_ts = chrono::Utc::now().timestamp() - 40 * 86_400;
+    {
+        let conn = db.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO proxy_request_logs (
+                request_id, provider_id, app_type, model, input_tokens, output_tokens,
+                total_cost_usd, latency_ms, status_code, created_at
+            ) VALUES (
+                'old-maint-1', 'copilot', 'codex', 'gpt-6-sol', 100, 50,
+                '0.01', 120, 200, ?1
+            )",
+            [old_ts],
+        )?;
+    }
+
+    db.run_maintenance()?;
+
+    let conn = db.conn.lock().unwrap();
+    let remaining: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM proxy_request_logs WHERE request_id = 'old-maint-1'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(
+        remaining, 0,
+        "maintenance should prune request logs older than 30 days"
+    );
+    let rollup_count: i64 =
+        conn.query_row("SELECT COUNT(*) FROM usage_daily_rollups", [], |row| {
+            row.get(0)
+        })?;
+    assert!(
+        rollup_count > 0,
+        "maintenance should preserve aggregated daily rollups"
+    );
+    Ok(())
+}

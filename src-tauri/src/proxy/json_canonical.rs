@@ -87,6 +87,35 @@ pub(crate) fn canonicalize_tool_arguments(value: Option<&Value>) -> String {
     }
 }
 
+/// Normalize a historical outbound tool-call `arguments` field into a valid
+/// canonical JSON object string, returning `(normalized, was_repaired)`.
+///
+/// Strict Chat Completions upstreams (such as Gemini via GitHub Copilot)
+/// reject the entire request with HTTP 400 `invalid_tool_call_format` when any
+/// historical `tool_calls[].function.arguments` value is malformed JSON (for
+/// example, truncated after `max_output_tokens`) or a non-object JSON value
+/// such as an array or primitive. Replacing unparseable or non-object replay
+/// arguments with `"{}"` keeps valid objects byte-for-byte identical (for
+/// prompt-cache prefix stability) while preventing one truncated call from
+/// permanently bricking the conversation.
+pub(crate) fn sanitize_tool_arguments_object(value: Option<&Value>) -> (String, bool) {
+    match value {
+        None => ("{}".to_string(), false),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return ("{}".to_string(), false);
+            }
+            match serde_json::from_str::<Value>(trimmed) {
+                Ok(parsed @ Value::Object(_)) => (canonical_json_string(&parsed), false),
+                _ => ("{}".to_string(), true),
+            }
+        }
+        Some(v @ Value::Object(_)) => (canonical_json_string(v), false),
+        Some(_) => ("{}".to_string(), true),
+    }
+}
+
 pub(crate) fn short_value_hash(value: Option<&Value>) -> String {
     let Some(value) = value else {
         return "absent".to_string();
@@ -186,5 +215,50 @@ mod tests {
             canonicalize_tool_arguments(Some(&json!({"b": 2, "a": 1}))),
             r#"{"a":1,"b":2}"#
         );
+    }
+
+    #[test]
+    fn sanitize_tool_arguments_object_preserves_valid_objects_and_empty() {
+        assert_eq!(
+            sanitize_tool_arguments_object(None),
+            ("{}".to_string(), false)
+        );
+        assert_eq!(
+            sanitize_tool_arguments_object(Some(&json!(""))),
+            ("{}".to_string(), false)
+        );
+        assert_eq!(
+            sanitize_tool_arguments_object(Some(&json!("  \n\t "))),
+            ("{}".to_string(), false)
+        );
+        assert_eq!(
+            sanitize_tool_arguments_object(Some(&json!(r#"{ "b": 2, "a": 1 }"#))),
+            (r#"{"a":1,"b":2}"#.to_string(), false)
+        );
+        assert_eq!(
+            sanitize_tool_arguments_object(Some(&json!({"b": 2, "a": 1}))),
+            (r#"{"a":1,"b":2}"#.to_string(), false)
+        );
+    }
+
+    #[test]
+    fn sanitize_tool_arguments_object_repairs_invalid_or_non_object_json() {
+        for bad in [
+            json!("not json"),
+            json!(r#"{"cmd":"echo hi"#),
+            json!("[1, 2, 3]"),
+            json!("42"),
+            json!("null"),
+            json!(r#""just a string""#),
+            json!([1, 2]),
+            json!(true),
+            Value::Null,
+        ] {
+            assert_eq!(
+                sanitize_tool_arguments_object(Some(&bad)),
+                ("{}".to_string(), true),
+                "expected {bad:?} to be repaired to {{}}"
+            );
+        }
     }
 }

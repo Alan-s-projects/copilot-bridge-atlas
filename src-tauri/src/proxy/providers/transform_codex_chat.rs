@@ -15,7 +15,7 @@ use crate::proxy::{
     error::ProxyError,
     json_canonical::{
         canonical_json_string, canonicalize_json_string_if_parseable, canonicalize_tool_arguments,
-        short_sha256_hex,
+        sanitize_tool_arguments_object, short_sha256_hex,
     },
     tool_media::{
         chat_file_from_input_file, flush_pending_chat_tool_media, plan_chat_tool_output_media,
@@ -1489,7 +1489,18 @@ pub(crate) fn responses_function_call_to_chat_tool_call(
     let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
     let namespace = item.get("namespace").and_then(|v| v.as_str());
     let chat_name = tool_context.chat_name_for_response_function(name, namespace);
-    let mut arguments = canonicalize_tool_arguments(item.get("arguments"));
+    let (mut arguments, repaired) = sanitize_tool_arguments_object(item.get("arguments"));
+    if repaired {
+        let raw_bytes = item
+            .get("arguments")
+            .and_then(Value::as_str)
+            .map(str::len)
+            .unwrap_or(0);
+        log::warn!(
+            "[Codex Chat] Repaired malformed historical tool-call arguments to {{}} \
+             (call_id={call_id}, tool={chat_name}, original_bytes={raw_bytes})"
+        );
+    }
     if tool_context.has_wrapped_arguments(&chat_name) {
         arguments = canonical_json_string(&json!({"arguments": arguments}));
     }
@@ -1529,10 +1540,13 @@ pub(crate) fn responses_tool_search_call_to_chat_tool_call(item: &Value) -> Valu
         .or_else(|| item.get("id"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    let arguments = item
-        .get("arguments")
-        .map(canonical_json_string)
-        .unwrap_or_else(|| "{}".to_string());
+    let (arguments, repaired) = sanitize_tool_arguments_object(item.get("arguments"));
+    if repaired {
+        log::warn!(
+            "[Codex Chat] Repaired malformed historical tool_search arguments to {{}} \
+             (call_id={call_id})"
+        );
+    }
 
     json!({
         "id": call_id,
@@ -3698,11 +3712,96 @@ mod tests {
         let result = responses_to_chat_completions(input).unwrap();
         let messages = result["messages"].as_array().unwrap();
 
-        assert_eq!(
-            messages[0]["tool_calls"][0]["function"]["arguments"],
-            "not json"
-        );
+        assert_eq!(messages[0]["tool_calls"][0]["function"]["arguments"], "{}");
         assert_eq!(messages[1]["content"], "plain text result");
+    }
+
+    #[test]
+    fn responses_request_to_chat_sanitizes_truncated_and_non_object_tool_arguments() {
+        let truncated = format!("{{\"cmd\":\"echo {}\"", "\\}".repeat(2048));
+        let input = json!({
+            "model": "gemini-4-neon",
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "exec_command",
+                    "parameters": {"type": "object", "properties": {"cmd": {"type": "string"}}}
+                },
+                {
+                    "type": "function",
+                    "name": "union_tool",
+                    "parameters": {
+                        "anyOf": [
+                            {"type": "object", "properties": {"id": {"type": "string"}}}
+                        ]
+                    }
+                }
+            ],
+            "input": [
+                {
+                    "type": "function_call",
+                    "call_id": "call_truncated",
+                    "name": "exec_command",
+                    "arguments": truncated
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_truncated",
+                    "output": "failed to parse function arguments: EOF while parsing a string"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_array",
+                    "name": "exec_command",
+                    "arguments": "[1, 2, 3]"
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_array",
+                    "output": "invalid args"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_wrapped_bad",
+                    "name": "union_tool",
+                    "arguments": "{\"id\":\"unterminated"
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_wrapped_bad",
+                    "output": "failed to parse function arguments"
+                },
+                {
+                    "type": "function_call",
+                    "call_id": "call_valid",
+                    "name": "exec_command",
+                    "arguments": "{ \"b\": 2, \"a\": 1 }"
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_valid",
+                    "output": "ok"
+                }
+            ]
+        });
+
+        let result = responses_to_chat_completions(input).unwrap();
+        let messages = result["messages"].as_array().unwrap();
+
+        assert_eq!(messages[0]["tool_calls"][0]["function"]["arguments"], "{}");
+        assert_eq!(
+            messages[1]["content"],
+            "failed to parse function arguments: EOF while parsing a string"
+        );
+        assert_eq!(messages[2]["tool_calls"][0]["function"]["arguments"], "{}");
+        assert_eq!(
+            messages[4]["tool_calls"][0]["function"]["arguments"],
+            r#"{"arguments":"{}"}"#
+        );
+        assert_eq!(
+            messages[6]["tool_calls"][0]["function"]["arguments"],
+            r#"{"a":1,"b":2}"#
+        );
     }
 
     #[test]

@@ -27,7 +27,7 @@ SOFTWARE.
 
 OpenAI Codex instruction data
 ============================
-Source: https://raw.githubusercontent.com/openai/codex/c376cf7396eff83ce4c6ac61b9553df142e7a0be/codex-rs/models-manager/models.json
+Source: https://raw.githubusercontent.com/openai/codex/50c90d2e9294930c2a5ee77eb106498f1e2a096e/codex-rs/models-manager/models.json
 Modification: extracted GPT-6 model_messages objects into an Atlas JSON snapshot.
 Instruction wording and nested values are unchanged. Catalog metadata is separate.
 

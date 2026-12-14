@@ -1,8 +1,8 @@
 # Atlas Codex Catalog
 
 Atlas combines Copilot capabilities with unchanged OpenAI Codex instruction data.
-The instruction source is pinned to OpenAI Codex release `rust-v0.169.1`, commit
-`c376cf7396eff83ce4c6ac61b9553df142e7a0be`, file
+The instruction source is pinned to OpenAI Codex release `rust-v0.177.4`, commit
+`50c90d2e9294930c2a5ee77eb106498f1e2a096e`, file
 `codex-rs/models-manager/models.json`. Generation never reads `models_cache.json`
 or fetches a newer prompt at application startup.
 
@@ -14,6 +14,7 @@ or fetches a newer prompt at application startup.
 | `gpt-6.1-sol` | `gpt-6.1-sol` |
 | `gpt-6.2-astra` | `gpt-6.2-astra` |
 | `gpt-6.2-sol` | `gpt-6.2-sol` |
+| `gpt-6.3-astra` | `gpt-6.3-astra` |
 | Every other ID, including non-GPT models | `gpt-6-astra` |
 
 Matching is case-insensitive for these exact GPT-6 IDs. GPT-6.2 Astra and Sol
@@ -26,7 +27,7 @@ actual model ID, provider, routing, enabled choices, or billing model.
 
 - `src-tauri/src/resources/codex-model-template.json` contains the small,
   model-neutral Codex compatibility profile.
-- `src-tauri/src/resources/openai-codex-instructions.json` contains the six
+- `src-tauri/src/resources/openai-codex-instructions.json` contains the seven
   complete, unchanged upstream `model_messages` objects, source provenance,
   and SHA-256 fingerprints. The former Atlas-authored prompt is removed.
 - Model identity, context limits, parallel calls, image input, and supported
@@ -57,7 +58,7 @@ snapshot, distinguishes absent keys from explicit nulls, and reports untracked
 GPT-6 profiles. Exit code 1 means a maintainer review is needed; it does not
 establish incompatibility or update the pin automatically. `--check` remains
 the separate fidelity check against the already-reviewed pin.
-The `rust-v0.169.1` comparison also reports `gpt-6.1-terra`; it remains
+The `rust-v0.177.4` comparison also reports `gpt-6.1-terra`; it remains
 outside the maintained profile list for this update.
 
 When a refresh is warranted, update the pin and maintained profile list in the
@@ -98,7 +99,7 @@ $env:ATLAS_CODEX_CATALOG_SETTINGS = "<settings-fixture.json>"
 $env:ATLAS_CODEX_CATALOG_OUT = "<generated-catalog.json>"
 cargo test --manifest-path src-tauri/Cargo.toml --lib export_catalog_compatibility_fixture -- --ignored
 python scripts/check-codex-catalog.py --codex <codex.exe> --catalog <generated-catalog.json> --capture --report <capture-report.json>
-python scripts/check-codex-catalog.py --codex <codex.exe> --catalog <generated-catalog.json> --capture --fresh-threads --models gpt-6-astra gpt-6-luna gpt-6-sol gpt-6.1-sol gpt-6.2-astra gpt-6.2-sol gemini-3.8-flash grok-4.7
+python scripts/check-codex-catalog.py --codex <codex.exe> --catalog <generated-catalog.json> --capture --fresh-threads --models gpt-6-astra gpt-6-luna gpt-6-sol gpt-6.1-sol gpt-6.2-astra gpt-6.2-sol gpt-6.3-astra gemini-3.8-flash grok-4.7
 ```
 
 The capture server is local and synthetic. It verifies catalog loading, streamed
@@ -138,6 +139,12 @@ eight turns in one conversation, including switching between GPT-6.2 Astra
 and Sol and switching back to Astra. All synthetic Responses captures
 matched the expected prompts.
 
+For the `rust-v0.177.4` refresh on December 14, 2026, Codex CLI `0.146.0` on
+Windows loaded the Atlas-generated catalog and completed eight fresh
+conversations and nine turns in one conversation, including switching to
+GPT-6.3 Astra, back to GPT-6.2 Astra, and to a fallback model. All synthetic
+Responses captures matched the expected prompts.
+
 | Upstream template | Characters | Words |
 | --- | ---: | ---: |
 | GPT-6 Astra | 21,175 | 3,268 |
@@ -146,6 +153,7 @@ matched the expected prompts.
 | GPT-6.1 Sol | 21,524 | 3,320 |
 | GPT-6.2 Astra | 25,933 | 3,973 |
 | GPT-6.2 Sol | 25,933 | 3,973 |
+| GPT-6.3 Astra | 18,141 | 2,842 |
 
 These full upstream prompts are longer than the former Atlas-authored prompt.
 No token or cost reduction is claimed. Tool definitions, other developer

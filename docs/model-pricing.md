@@ -1,16 +1,17 @@
 # GitHub Copilot Pricing
 
-Atlas bundles 38 model/mode entries from GitHub's
+Atlas bundles 39 model/mode entries from GitHub's
 [Models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)
 table. The initial 33 entries were verified September 27, 2026; GPT-6.1 Sol
 was added using the rates verified October 8, 2026, GPT-6.1 Terra using
-the rates verified October 29, 2026, and GPT-6.2 Astra and Sol using the rates
-verified November 18, 2026. Gemini 4 Neon was verified December 1, 2026.
+the rates verified October 29, 2026, GPT-6.2 Astra and Sol using the rates
+verified November 18, 2026, and GPT-6.3 Astra using the rates verified
+December 14, 2026. Gemini 4 Neon was verified December 1, 2026.
 Its default rates per million tokens are $3.00 input, $0.15 cached input,
 and $15.00 output. GitHub lists no long-context tier for this model.
 The snapshot is compiled from `src-tauri/src/resources/model-pricing.json`;
 Atlas does not fetch or scrape pricing at runtime. A separate Microsoft Decision 1
-Foundry reference estimate is bundled as described below (39 entries total).
+Foundry reference estimate is bundled as described below (40 entries total).
 
 Prices are decimal USD per one million tokens. They estimate token charges,
 not the final subscription bill, included allowance, tax, or annual-plan
@@ -18,10 +19,10 @@ request-based billing. GitHub defines one AI credit as USD 0.01.
 
 ## Long Context
 
-The `longContext` map records 15 published long-context tiers:
+The `longContext` map records 16 published long-context tiers:
 
 - 272,000 input tokens: GPT-5.4, GPT-5.5, GPT-5.6 Sol/Terra, GPT-6 Astra/Luna/Sol,
-  GPT-6.1 Sol/Terra, and GPT-6.2 Astra/Sol.
+  GPT-6.1 Sol/Terra, GPT-6.2 Astra/Sol, and GPT-6.3 Astra.
 - 200,000 input tokens: GPT-5.6 Luna and Grok 4.5/4.6/4.7.
 
 The higher tier applies **strictly above** the threshold, to the entire request,
@@ -90,6 +91,16 @@ in USD per one million tokens:
 | GPT-6.2 Astra | Above 272,000 tokens | $16.00 | $60.00 | $0.80 | $20.00 |
 | GPT-6.2 Sol | Up to 272,000 tokens | $2.00 | $10.00 | $0.10 | $2.50 |
 | GPT-6.2 Sol | Above 272,000 tokens | $4.00 | $15.00 | $0.20 | $5.00 |
+
+## GPT-6.3 Astra
+
+Rates verified against GitHub's Copilot pricing table on December 14, 2026,
+in USD per one million tokens:
+
+| Total input per request | Fresh input | Output | Cached input | Cache write |
+| --- | ---: | ---: | ---: | ---: |
+| Up to 272,000 tokens | $8.00 | $40.00 | $0.40 | $10.00 |
+| Above 272,000 tokens | $16.00 | $60.00 | $0.80 | $20.00 |
 
 ## Snapshot Limits
 

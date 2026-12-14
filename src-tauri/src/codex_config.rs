@@ -16,13 +16,14 @@ struct CodexCatalogTemplate {
     instructions: serde_json::Map<String, Value>,
 }
 
-const OPENAI_INSTRUCTION_PROFILES: [&str; 6] = [
+const OPENAI_INSTRUCTION_PROFILES: [&str; 7] = [
     "gpt-6-astra",
     "gpt-6-luna",
     "gpt-6-sol",
     "gpt-6.1-sol",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
+    "gpt-6.3-astra",
 ];
 const OPENAI_FALLBACK_PROFILE: &str = "gpt-6-astra";
 
@@ -597,6 +598,7 @@ mod tests {
             {"model":"gpt-6-astra", "contextWindow":1050000, "maxContextWindow":1050000, "maxOutputTokens":128000},
             {"model":"gpt-6.2-astra", "contextWindow":1050000, "maxContextWindow":1050000, "maxOutputTokens":128000},
             {"model":"gpt-6.2-sol", "contextWindow":1050000, "maxContextWindow":1050000, "maxOutputTokens":128000},
+            {"model":"gpt-6.3-astra", "contextWindow":1050000, "maxContextWindow":1050000, "maxOutputTokens":128000},
             {"model":"gpt-6-luna", "contextWindow":872000, "maxContextWindow":1000000, "maxOutputTokens":128000},
             {"model":"smaller-prompt-limit", "contextWindow":800000, "maxContextWindow":1000000, "maxOutputTokens":128000},
             {"model":"missing-total", "contextWindow":32000, "maxOutputTokens":4096},
@@ -610,6 +612,7 @@ mod tests {
             (922_000, 1_050_000),
             (922_000, 1_050_000),
             (922_000, 1_050_000),
+            (922_000, 1_050_000),
             (872_000, 1_000_000),
             (800_000, 1_000_000),
             (32_000, 32_000),
@@ -618,7 +621,7 @@ mod tests {
             assert_eq!(entry["context_window"], input, "{}", entry["slug"]);
             assert_eq!(entry["max_context_window"], total, "{}", entry["slug"]);
         }
-        assert_eq!(models.len(), 7);
+        assert_eq!(models.len(), 8);
     }
 
     #[test]
@@ -725,6 +728,8 @@ mod tests {
             ("GPT-6.1-SOL", "gpt-6.1-sol"),
             ("gpt-6.2-astra", "gpt-6.2-astra"),
             ("GPT-6.2-SOL", "gpt-6.2-sol"),
+            ("gpt-6.3-astra", "gpt-6.3-astra"),
+            ("GPT-6.3-ASTRA", "gpt-6.3-astra"),
             ("gemini-3.8-flash", "gpt-6-astra"),
             ("grok-4.7", "gpt-6-astra"),
             ("gpt-5.5", "gpt-6-astra"),
@@ -743,12 +748,26 @@ mod tests {
                 entry["base_instructions"], upstream["instructions_template"],
                 "{model}"
             );
-            assert!(entry["base_instructions"].as_str().unwrap().ends_with('\n'));
+            assert_eq!(
+                entry["base_instructions"].as_str().unwrap().ends_with('\n'),
+                upstream["instructions_template"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with('\n'),
+                "{model}"
+            );
             assert_eq!(entry["slug"], model);
             assert_eq!(entry["context_window"], 123456);
             assert_eq!(entry["input_modalities"], json!(["text"]));
         }
         assert!(template.compatibility.get("slug").is_none());
+        assert!(
+            template.instructions[OPENAI_FALLBACK_PROFILE]["modelMessages"]
+                ["instructions_template"]
+                .as_str()
+                .unwrap()
+                .ends_with('\n')
+        );
         assert_ne!(
             template.instructions["gpt-6.1-sol"]["modelMessages"]["instructions_template"],
             template.instructions[OPENAI_FALLBACK_PROFILE]["modelMessages"]
@@ -771,7 +790,7 @@ mod tests {
             serde_json::from_str(include_str!("resources/openai-codex-instructions.json")).unwrap();
         assert_eq!(
             snapshot["source"]["commit"],
-            "c376cf7396eff83ce4c6ac61b9553df142e7a0be"
+            "50c90d2e9294930c2a5ee77eb106498f1e2a096e"
         );
         assert_eq!(snapshot["fallbackModel"], OPENAI_FALLBACK_PROFILE);
         for (slug, expected) in [
@@ -798,6 +817,10 @@ mod tests {
             (
                 "gpt-6.2-sol",
                 "aa47d2dee261594c4944241b646088730d74d87afa4da8d2da0554540a5e7623",
+            ),
+            (
+                "gpt-6.3-astra",
+                "6e6fec53f844610a8e2283eb363f6796ac96ae04a6ac9cdbaab04edc1b968655",
             ),
         ] {
             let profile = &snapshot["models"][slug];

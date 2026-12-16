@@ -1,17 +1,11 @@
 # GitHub Copilot Pricing
 
-Atlas bundles 39 model/mode entries from GitHub's
-[Models and pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)
-table. The initial 33 entries were verified September 27, 2026; GPT-6.1 Sol
-was added using the rates verified October 8, 2026, GPT-6.1 Terra using
-the rates verified October 29, 2026, GPT-6.2 Astra and Sol using the rates
-verified November 18, 2026, and GPT-6.3 Astra using the rates verified
-December 14, 2026. Gemini 4 Neon was verified December 1, 2026.
-Its default rates per million tokens are $3.00 input, $0.15 cached input,
-and $15.00 output. GitHub lists no long-context tier for this model.
-The snapshot is compiled from `src-tauri/src/resources/model-pricing.json`;
-Atlas does not fetch or scrape pricing at runtime. A separate Microsoft Decision 1
-Foundry reference estimate is bundled as described below (40 entries total).
+Atlas includes all 32 chat models and 13 long-context tiers listed in
+[GitHub Copilot pricing](https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing)
+on December 16, 2026. The snapshot also retains 15 earlier model or mode rates
+for existing users and the separate Microsoft Decision 1 reference estimate.
+Atlas compiles the 48 entries from `src-tauri/src/resources/model-pricing.json`.
+Updating prices requires a snapshot refresh.
 
 Prices are decimal USD per one million tokens. They estimate token charges,
 not the final subscription bill, included allowance, tax, or annual-plan
@@ -19,11 +13,12 @@ request-based billing. GitHub defines one AI credit as USD 0.01.
 
 ## Long Context
 
-The `longContext` map records 16 published long-context tiers:
+The `longContext` map includes 13 current tiers and four earlier tiers.
 
-- 272,000 input tokens: GPT-5.4, GPT-5.5, GPT-5.6 Sol/Terra, GPT-6 Astra/Luna/Sol,
+- 272,000 input tokens for GPT-5.4, GPT-5.5, GPT-5.6 Sol/Terra, GPT-6 Astra/Luna/Sol,
   GPT-6.1 Sol/Terra, GPT-6.2 Astra/Sol, and GPT-6.3 Astra.
-- 200,000 input tokens: GPT-5.6 Luna and Grok 4.5/4.6/4.7.
+- 200,000 input tokens for GPT-5.6 Luna and Grok 4.5/4.6/4.7.
+- 100,000 input tokens for Claude Haiku 5.5.
 
 The higher tier applies **strictly above** the threshold, to the entire request,
 not just excess tokens. The threshold uses total input, including cached reads
@@ -104,11 +99,18 @@ in USD per one million tokens:
 
 ## Snapshot Limits
 
-GitHub's Gemini 3.6/3.7/3.8 Flash rates are promotional through December 31, 2026.
-The snapshot needs a reviewed update when that promotion or any published rate
-changes. Cache writes listed as not applicable, or absent from a vendor's table,
-have no separate charge. No unpublished storage, audio, batch, or tool fees are
-invented.
+The MAI Code 2 and MAI Code 2 Flash rates are promotional. GitHub lists
+May 17, 2027 as the change date. Refresh the snapshot then. Per million
+input, cached input and output tokens, the announced standard rates are
+$1.00, $0.05 and $5.00 for MAI Code 2 and $0.10, $0.01 and $0.50 for Flash.
+Earlier Gemini Flash promotional rates require review on December 31, 2026.
+Cache writes with no published rate carry no separate charge.
+
+GitHub prices GPT Image 2.5 Flare separately by token type. The snapshot's
+`imageGenerationReference` records $5.00 per million text input tokens,
+$1.25 for cached text input, $8.00 for image input, $2.00 for cached image
+input and $30.00 for image output. Atlas stores combined token counts, so
+it cannot apply these five rates accurately and leaves image costs unpriced.
 
 ## Microsoft Decision 1 reference estimate
 

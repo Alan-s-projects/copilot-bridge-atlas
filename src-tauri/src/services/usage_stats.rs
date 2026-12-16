@@ -1795,7 +1795,12 @@ mod tests {
         let db = Database::memory()?;
         let conn = lock_conn!(db.conn);
         let tiers = Database::bundled_long_context_prices()?;
-        assert_eq!(tiers.len(), 16);
+        assert_eq!(tiers.len(), 17);
+        assert_eq!(tiers["claude-haiku-5.5"].threshold_input_tokens, 100_000);
+        assert_eq!(
+            find_model_pricing_for_input(&conn, "claude-haiku-5.5", 100_001)?,
+            Some(("0.50".into(), "2.50".into(), "0.05".into(), "0.625".into())),
+        );
         for (model, tier) in tiers {
             let base = find_model_pricing_row(&conn, &model)?.unwrap();
             for total in [tier.threshold_input_tokens - 1, tier.threshold_input_tokens] {

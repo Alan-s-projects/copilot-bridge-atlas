@@ -1,6 +1,6 @@
 [package]
 name = "copilot-bridge-atlas"
-version = "8.1.13"
+version = "8.1.14"
 description = "Codex GitHub Copilot bridge with usage dashboard"
 authors = ["Alan's Projects"]
 license = "MIT"

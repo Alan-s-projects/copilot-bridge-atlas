@@ -6,6 +6,15 @@ pub(super) fn normalize(schema: &mut Value) {
     let Some(node) = schema.as_object_mut() else {
         return;
     };
+    // Gemini rejects `items` alongside `$ref`. An empty schema adds no constraint.
+    if node.get("$ref").is_some_and(Value::is_string)
+        && node
+            .get("items")
+            .and_then(Value::as_object)
+            .is_some_and(|items| items.is_empty())
+    {
+        node.remove("items");
+    }
     for key in [
         "properties",
         "patternProperties",
@@ -148,6 +157,32 @@ fn only_type_or_null(ty: Option<&Value>, expected: &str) -> bool {
 mod tests {
     use super::super::transform_codex_chat::responses_to_chat_completions;
     use super::*;
+
+    #[test]
+    fn gemini_removes_only_empty_items_next_to_a_reference() {
+        let schema = json!({"type":"object","properties":{
+            "names":{"type":"array","items":{"type":"string"}},
+            "options":{"type":"object","properties":{
+                "add":{"$ref":"#/properties/names","description":"Names to add","items":{}},
+                "remove":{"$ref":"#/properties/names","items":{"type":"string"}},
+                "other":{"type":"array","items":{}}
+            }}
+        }});
+        for model in ["gemini-4-neon", "other"] {
+            let body = responses_to_chat_completions(json!({"model":model,"input":"hi","tools":[
+                {"type":"function","name":"sample","parameters":schema}
+            ]}))
+            .unwrap();
+            let mut expected = schema.clone();
+            if model == "gemini-4-neon" {
+                expected["properties"]["options"]["properties"]["add"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("items");
+            }
+            assert_eq!(body["tools"][0]["function"]["parameters"], expected);
+        }
+    }
 
     #[test]
     fn gemini_keeps_branch_requirements_and_enum_values_in_nested_tools() {

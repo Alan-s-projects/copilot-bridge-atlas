@@ -9,7 +9,12 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
-import type { Provider, ProviderMeta, CodexCatalogModel } from "@/types";
+import type {
+  Provider,
+  ProviderMeta,
+  CodexCatalogModel,
+  CodexReasoningMappingEffort,
+} from "@/types";
 import { CodexFormFields } from "./CodexFormFields";
 import { useCopilotAuth } from "./hooks/useCopilotAuth";
 import {
@@ -91,6 +96,21 @@ export const normalizeCodexCatalogModelsForSave = (
   return normalized;
 };
 
+const CODEX_REASONING_MAPPING_EFFORTS: readonly CodexReasoningMappingEffort[] =
+  ["off", "low", "medium", "high", "xhigh", "max"];
+
+function parseCodexReasoningMappingEffort(
+  value: unknown,
+  fallback: CodexReasoningMappingEffort,
+): CodexReasoningMappingEffort {
+  if (typeof value !== "string") return fallback;
+  const normalized = value.trim().toLowerCase();
+  return (
+    CODEX_REASONING_MAPPING_EFFORTS.find((effort) => effort === normalized) ??
+    fallback
+  );
+}
+
 export interface ProviderFormProps {
   autoSave?: boolean;
   modelMapping?: ReactNode;
@@ -140,6 +160,17 @@ export function ProviderForm({
     initialMeta?.authBinding?.accountId ?? null,
   );
   const { hasAnyAccount } = useCopilotAuth();
+  const [ultraReasoningEffort, setUltraReasoningEffort] =
+    useState<CodexReasoningMappingEffort>(() =>
+      parseCodexReasoningMappingEffort(settings.ultraReasoningEffort, "max"),
+    );
+  const [persistentReasoningEffort, setPersistentReasoningEffort] =
+    useState<CodexReasoningMappingEffort>(() =>
+      parseCodexReasoningMappingEffort(
+        settings.persistentReasoningEffort,
+        "off",
+      ),
+    );
   const [catalog, setCatalog] = useState<CodexCatalogModel[]>(() => {
     const value = settings.modelCatalog as { models?: unknown[] } | undefined;
     return (value?.models ?? [])
@@ -168,11 +199,21 @@ export function ProviderForm({
       meta,
       settingsConfig: JSON.stringify({
         ...settings,
-        enableUltraReasoning: true,
+        enableUltraReasoning: ultraReasoningEffort !== "off",
+        ultraReasoningEffort,
+        persistentReasoningEffort,
         modelCatalog: { models: normalizeCodexCatalogModelsForSave(catalog) },
       }),
     };
-  }, [accountId, catalog, initialData?.name, initialMeta, settings]);
+  }, [
+    accountId,
+    catalog,
+    initialData?.name,
+    initialMeta,
+    persistentReasoningEffort,
+    settings,
+    ultraReasoningEffort,
+  ]);
 
   const enqueueAutoSave = useCallback(
     (version: number, values: ProviderFormValues) => {
@@ -342,6 +383,16 @@ export function ProviderForm({
           markChanged();
         }}
         modelMapping={modelMapping}
+        ultraReasoningEffort={ultraReasoningEffort}
+        onUltraReasoningEffortChange={(effort) => {
+          setUltraReasoningEffort(effort);
+          markChanged();
+        }}
+        persistentReasoningEffort={persistentReasoningEffort}
+        onPersistentReasoningEffortChange={(effort) => {
+          setPersistentReasoningEffort(effort);
+          markChanged();
+        }}
         catalogModels={catalog}
         onCatalogModelsChange={(models) => {
           setCatalog(models);

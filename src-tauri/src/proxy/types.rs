@@ -10,7 +10,13 @@ pub struct ReasoningEffort {
 impl ReasoningEffort {
     pub fn from_request(body: &serde_json::Value) -> Self {
         Self {
-            requested: Self::explicit_effort(body),
+            requested: Self::explicit_effort(body).map(|effort| {
+                if effort.eq_ignore_ascii_case("disabled") {
+                    "persistent".to_string()
+                } else {
+                    effort
+                }
+            }),
             applied: None,
         }
     }

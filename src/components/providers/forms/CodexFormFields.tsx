@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { FileJson, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import {
@@ -18,7 +19,19 @@ import {
   isDecisionCatalogModel,
   isValidModelId,
 } from "@/utils/codexModelCatalog";
-import type { CodexCatalogModel } from "@/types";
+import type { CodexCatalogModel, CodexReasoningMappingEffort } from "@/types";
+
+const CODEX_REASONING_MAPPING_OPTIONS: readonly {
+  value: CodexReasoningMappingEffort;
+  label: string;
+}[] = [
+  { value: "off", label: "Off" },
+  { value: "low", label: "Level 1 — Low (Light)" },
+  { value: "medium", label: "Level 2 — Medium" },
+  { value: "high", label: "Level 3 — High" },
+  { value: "xhigh", label: "Level 4 — Extra High" },
+  { value: "max", label: "Level 5 — Max" },
+];
 
 export function isCopilotModelSupportedByCodex(model: CopilotModel): boolean {
   if (
@@ -91,6 +104,12 @@ interface CodexFormFieldsProps {
   selectedGitHubAccountId?: string | null;
   onGitHubAccountSelect?: (id: string | null) => void;
   modelMapping?: ReactNode;
+  ultraReasoningEffort?: CodexReasoningMappingEffort;
+  onUltraReasoningEffortChange?: (effort: CodexReasoningMappingEffort) => void;
+  persistentReasoningEffort?: CodexReasoningMappingEffort;
+  onPersistentReasoningEffortChange?: (
+    effort: CodexReasoningMappingEffort,
+  ) => void;
   catalogModels: CodexCatalogModel[];
   onCatalogModelsChange: (models: CodexCatalogModel[]) => void;
 }
@@ -102,6 +121,10 @@ export function CodexFormFields({
   selectedGitHubAccountId,
   onGitHubAccountSelect,
   modelMapping,
+  ultraReasoningEffort = "max",
+  onUltraReasoningEffortChange,
+  persistentReasoningEffort = "off",
+  onPersistentReasoningEffortChange,
   catalogModels,
   onCatalogModelsChange,
 }: CodexFormFieldsProps) {
@@ -203,6 +226,52 @@ export function CodexFormFields({
         />
       </SettingsSection>
       {modelMapping}
+      {(onUltraReasoningEffortChange || onPersistentReasoningEffortChange) && (
+        <SettingsSection title="Codex reasoning mapping">
+          {onUltraReasoningEffortChange && (
+            <div className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-4">
+              <Label htmlFor="codex-reasoning-ultra">Ultra</Label>
+              <select
+                id="codex-reasoning-ultra"
+                value={ultraReasoningEffort}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                onChange={(event) =>
+                  onUltraReasoningEffortChange(
+                    event.target.value as CodexReasoningMappingEffort,
+                  )
+                }
+              >
+                {CODEX_REASONING_MAPPING_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {onPersistentReasoningEffortChange && (
+            <div className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-4">
+              <Label htmlFor="codex-reasoning-persistent">Persistent</Label>
+              <select
+                id="codex-reasoning-persistent"
+                value={persistentReasoningEffort}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                onChange={(event) =>
+                  onPersistentReasoningEffortChange(
+                    event.target.value as CodexReasoningMappingEffort,
+                  )
+                }
+              >
+                {CODEX_REASONING_MAPPING_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </SettingsSection>
+      )}
       <SettingsSection title="Enabled models" actions={catalogStatus}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">

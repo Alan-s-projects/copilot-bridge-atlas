@@ -818,6 +818,7 @@ fn append_responses_item_as_chat_message(
         // to fabricate a `content: null` system message that strict chat
         // gateways reject with `messages[N]: missing field "content"`.
         Some("additional_tools") => {}
+        Some("configuration_update") => {}
         Some("input_text" | "input_image" | "input_file" | "input_audio") => {
             flush_pending_tool_calls(
                 messages,

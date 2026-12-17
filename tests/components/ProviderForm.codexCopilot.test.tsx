@@ -302,4 +302,52 @@ describe("Codex Copilot provider form", () => {
     expect(formatControl()).not.toBeInTheDocument();
     expect(screen.getByText("Enabled models")).toBeVisible();
   });
+
+  it("defaults Ultra to Level 5 (max) and Persistent to Off, and auto-saves changes", async () => {
+    const onSubmit = renderForm(undefined, true);
+    const ultraSelect = screen.getByRole("combobox", { name: "Ultra" });
+    const persistentSelect = screen.getByRole("combobox", {
+      name: "Persistent",
+    });
+    expect(ultraSelect).toHaveValue("max");
+    expect(persistentSelect).toHaveValue("off");
+
+    fireEvent.change(ultraSelect, { target: { value: "high" } });
+    expect(ultraSelect).toHaveValue("high");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(onSubmit.mock.calls[0][0].settingsConfig)).toMatchObject({
+      enableUltraReasoning: true,
+      ultraReasoningEffort: "high",
+      persistentReasoningEffort: "off",
+    });
+
+    fireEvent.change(persistentSelect, { target: { value: "xhigh" } });
+    expect(persistentSelect).toHaveValue("xhigh");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(JSON.parse(onSubmit.mock.calls[1][0].settingsConfig)).toMatchObject({
+      ultraReasoningEffort: "high",
+      persistentReasoningEffort: "xhigh",
+    });
+
+    fireEvent.change(ultraSelect, { target: { value: "off" } });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(3));
+    expect(JSON.parse(onSubmit.mock.calls[2][0].settingsConfig)).toMatchObject({
+      enableUltraReasoning: false,
+      ultraReasoningEffort: "off",
+      persistentReasoningEffort: "xhigh",
+    });
+  });
+
+  it("loads saved Ultra and Persistent reasoning levels", () => {
+    renderForm(undefined, true, {
+      ultraReasoningEffort: "medium",
+      persistentReasoningEffort: "high",
+    });
+    expect(screen.getByRole("combobox", { name: "Ultra" })).toHaveValue(
+      "medium",
+    );
+    expect(screen.getByRole("combobox", { name: "Persistent" })).toHaveValue(
+      "high",
+    );
+  });
 });

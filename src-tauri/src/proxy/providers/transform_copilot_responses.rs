@@ -77,7 +77,7 @@ pub(crate) fn adapt_request(body: &mut Value) -> Result<(), ProxyError> {
                 continue;
             }
             match kind {
-                Some("additional_tools" | "reasoning") => continue,
+                Some("additional_tools" | "reasoning" | "configuration_update") => continue,
                 Some("agent_message") => converted.push(agent_message_to_responses_message(item)?),
                 Some("custom_tool_call_output" | "tool_search_output") => {
                     converted.push(

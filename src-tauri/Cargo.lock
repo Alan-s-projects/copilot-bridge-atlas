@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "copilot-bridge-atlas"
-version = "8.1.15"
+version = "8.1.16"
 dependencies = [
  "arboard",
  "async-stream",

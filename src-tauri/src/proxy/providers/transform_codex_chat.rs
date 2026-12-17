@@ -671,6 +671,12 @@ fn append_responses_input_as_chat_messages(
     Ok(())
 }
 
+fn has_conversation_started(messages: &[Value]) -> bool {
+    messages
+        .iter()
+        .any(|message| message.get("role").and_then(Value::as_str) != Some("system"))
+}
+
 fn append_responses_item_as_chat_message(
     item: &Value,
     messages: &mut Vec<Value>,
@@ -834,7 +840,7 @@ fn append_responses_item_as_chat_message(
             let role = item
                 .get("role")
                 .and_then(|v| v.as_str())
-                .map(responses_role_to_chat_role)
+                .map(|r| responses_role_to_chat_role(r, has_conversation_started(messages)))
                 .unwrap_or("user");
             let content =
                 responses_content_to_chat_content(role, &Value::Array(vec![item.clone()]))?;
@@ -1060,7 +1066,7 @@ fn responses_message_item_to_chat_message(
     last_assistant_index: Option<usize>,
 ) -> Result<Value, ProxyError> {
     let role = item.get("role").and_then(|v| v.as_str()).unwrap_or("user");
-    let chat_role = responses_role_to_chat_role(role);
+    let chat_role = responses_role_to_chat_role(role, has_conversation_started(messages));
     let content = item
         .get("content")
         .map(|value| responses_content_to_chat_content(chat_role, value))
@@ -1089,9 +1095,16 @@ fn responses_message_item_to_chat_message(
     Ok(message)
 }
 
-fn responses_role_to_chat_role(role: &str) -> &'static str {
+fn responses_role_to_chat_role(role: &str, conversation_started: bool) -> &'static str {
     match role {
-        "system" | "developer" => "system",
+        // Keep leading system/developer instructions as "system", but map
+        // mid-conversation developer/system updates (such as Persistent mode's
+        // `<current_time_reminder>`) to "user". Gemini bridges hoist every
+        // "system" message into the top-level `systemInstruction`, which
+        // mutates the prompt prefix and busts the entire conversation cache on
+        // every turn if mid-conversation updates carry `role: "system"`.
+        "system" | "developer" if !conversation_started => "system",
+        "system" | "developer" => "user",
         "assistant" => "assistant",
         "tool" => "tool",
         "user" | "latest_reminder" => "user",
@@ -3124,7 +3137,7 @@ mod tests {
                 ("system", "Permissions block"),
                 ("user", "AGENTS.md"),
                 ("user", "Hello"),
-                ("system", "Collaboration Mode: Default"),
+                ("user", "Collaboration Mode: Default"),
                 ("user", "Hello"),
                 ("user", "Hello"),
             ]
@@ -5471,6 +5484,40 @@ mod tests {
         assert_eq!(
             messages[prefix.len()]["content"],
             "Collaboration Mode: Plan"
+        );
+        assert_eq!(messages[prefix.len()]["role"], "user");
+    }
+
+    #[test]
+    fn persistent_time_reminders_after_conversation_start_do_not_use_system_role() {
+        let input = json!({
+            "model": "gemini-4-neon",
+            "instructions": "Stable base instructions.",
+            "input": [
+                {"role": "developer", "content": "Initial permissions."},
+                {"role": "user", "content": "Monitor the build."},
+                {"role": "assistant", "content": "Checking status."},
+                {"role": "developer", "content": "<current_time_reminder>It is 2026-12-17 04:15:00 UTC.</current_time_reminder>"},
+                {"role": "developer", "content": "<command_sessions>none</command_sessions>"},
+                {"role": "user", "content": "Still running?"}
+            ]
+        });
+        let result = responses_to_chat_completions(input).unwrap();
+        let messages = result["messages"].as_array().unwrap();
+        assert_eq!(
+            messages
+                .iter()
+                .map(|m| m["role"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            vec![
+                "system",
+                "system",
+                "user",
+                "assistant",
+                "user",
+                "user",
+                "user"
+            ]
         );
     }
 

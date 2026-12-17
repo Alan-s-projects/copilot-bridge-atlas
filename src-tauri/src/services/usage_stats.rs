@@ -386,6 +386,7 @@ fn push_rollup_date_filters(
 
 impl Database {
     /// Get usage summary
+    #[cfg(test)]
     pub fn get_usage_summary(
         &self,
         start_date: Option<i64>,
@@ -619,6 +620,7 @@ impl Database {
     }
 
     /// Get model statistics
+    #[cfg(test)]
     pub fn get_model_stats(
         &self,
         start_date: Option<i64>,
@@ -801,6 +803,7 @@ impl Database {
     ///
     /// Price matching uses the same aliases as historical cost backfill, so
     /// dated and reasoning-suffixed model IDs do not create false warnings.
+    #[cfg(test)]
     pub fn get_unpriced_model_usage(
         &self,
         start_date: Option<i64>,

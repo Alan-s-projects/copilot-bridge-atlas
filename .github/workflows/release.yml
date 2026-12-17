@@ -43,7 +43,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release tag must point to a commit on master.' }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.12.3
           run_install: false
@@ -83,7 +83,7 @@ jobs:
         shell: pwsh
         run: ./scripts/build-msi.ps1
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: atlas-release-windows
           path: |
@@ -107,7 +107,7 @@ jobs:
           xcrun --sdk macosx --show-sdk-path
           bash -n scripts/build-macos-intel.sh
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.12.3
           run_install: false
@@ -155,7 +155,7 @@ jobs:
             --app "src-tauri/target/x86_64-apple-darwin/release/bundle/macos/Copilot Bridge Atlas.app" \
             --report .codex/validation/macos-startup.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: atlas-macos-intel-validation
@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: atlas-release-macos-intel
           path: |
@@ -184,7 +184,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: atlas-release-*
           merge-multiple: true

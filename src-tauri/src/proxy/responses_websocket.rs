@@ -495,10 +495,10 @@ async fn relay(
                                     Ok(up) => { upstream = Some(up); last_upstream = Instant::now(); },
                                     Err(message) => { local_error(&mut socket, message).await; break; }
                                 }
-                            }
-                            if let Err(message) = check_current_model_setting(&state, &provider, body["model"].as_str().unwrap()) {
-                                if !local_error(&mut socket, message).await { break; }
-                                continue;
+                                if let Err(message) = check_current_model_setting(&state, &provider, body["model"].as_str().unwrap()) {
+                                    if !local_error(&mut socket, message).await { break; }
+                                    continue;
+                                }
                             }
                             let ctx = match RequestContext::new_for_provider(&state, &request_body, &headers, provider.clone()).await {
                                 Ok(mut ctx) => {

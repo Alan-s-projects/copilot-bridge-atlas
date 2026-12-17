@@ -847,8 +847,8 @@ fn apply_codex_copilot_model(
 }
 
 /// Resolve inbound `reasoning.effort` against Copilot's live model capabilities,
-/// including mapping Codex Persistent mode (`"disabled"` / `"persistent"`) to
-/// the configured target level with downward clamping.
+/// including mapping Codex Ultra (`"ultra"`) and Persistent (`"disabled"` /
+/// `"persistent"`) modes to their configured target levels with downward clamping.
 pub(crate) fn apply_copilot_reasoning_effort(
     body: &mut Value,
     supported: Option<&[String]>,
@@ -875,68 +875,52 @@ pub(crate) fn apply_copilot_reasoning_effort(
     const CANONICAL_EFFORTS: &[&str] = &[
         "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
     ];
-    let is_persistent_wire = requested.eq_ignore_ascii_case("disabled")
-        || requested.eq_ignore_ascii_case("persistent");
-    let target = if is_persistent_wire {
+    let is_ultra_wire = requested.eq_ignore_ascii_case("ultra");
+    let is_persistent_wire =
+        requested.eq_ignore_ascii_case("disabled") || requested.eq_ignore_ascii_case("persistent");
+    let mapped_target = if is_persistent_wire {
         crate::codex_config::persistent_reasoning_target(settings)
+    } else if is_ultra_wire {
+        crate::codex_config::ultra_reasoning_target(settings)
     } else {
-        Some(requested.as_str())
+        None
     };
-    let resolved_level = if let Some(target) = target {
-        if let Some(exact) = supported
-            .iter()
-            .find(|level| level.eq_ignore_ascii_case(target))
-        {
-            Some(exact.as_str())
-        } else if is_persistent_wire {
-            // Clamp Persistent target downward to the nearest supported reasoning
-            // level (skipping "none"), falling back upward only if every supported
-            // level is higher than the target.
-            let target_idx = CANONICAL_EFFORTS
-                .iter()
-                .position(|candidate| candidate.eq_ignore_ascii_case(target));
-            let find_supported = |candidate: &str| {
+    let resolved_level = if let Some(target) = mapped_target {
+        if is_ultra_wire {
+            // If the model natively advertises "ultra" and the user kept the
+            // default Level 5 ("max") mapping, preserve native "ultra"; otherwise
+            // honor the configured mapped level.
+            if target.eq_ignore_ascii_case("max") {
                 supported
                     .iter()
-                    .find(|level| level.eq_ignore_ascii_case(candidate))
+                    .find(|level| level.eq_ignore_ascii_case("ultra"))
                     .map(String::as_str)
-            };
-            target_idx
-                .and_then(|idx| {
-                    CANONICAL_EFFORTS[..idx]
-                        .iter()
-                        .rev()
-                        .filter(|candidate| **candidate != "none")
-                        .find_map(|candidate| find_supported(candidate))
-                })
-                .or_else(|| {
-                    target_idx.and_then(|idx| {
-                        CANONICAL_EFFORTS[idx + 1..]
-                            .iter()
-                            .filter(|candidate| **candidate != "none")
-                            .find_map(|candidate| find_supported(candidate))
+                    .or_else(|| {
+                        crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
                     })
-                })
-                .or_else(|| {
-                    supported
-                        .iter()
-                        .rev()
-                        .find(|level| !level.eq_ignore_ascii_case("none"))
-                        .map(String::as_str)
-                })
+            } else {
+                crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
+            }
         } else {
-            // Copilot's live declaration is authoritative, including Ultra fallback.
-            CANONICAL_EFFORTS
-                .iter()
-                .rev()
-                .find_map(|candidate| {
-                    supported
-                        .iter()
-                        .find(|s| s.eq_ignore_ascii_case(candidate))
-                        .map(String::as_str)
-                })
-                .or_else(|| supported.last().map(String::as_str))
+            crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
         }
+    } else if !is_persistent_wire {
+        supported
+            .iter()
+            .find(|level| level.eq_ignore_ascii_case(&requested))
+            .map(String::as_str)
+            .or_else(|| {
+                CANONICAL_EFFORTS
+                    .iter()
+                    .rev()
+                    .find_map(|candidate| {
+                        supported
+                            .iter()
+                            .find(|s| s.eq_ignore_ascii_case(candidate))
+                            .map(String::as_str)
+                    })
+                    .or_else(|| supported.last().map(String::as_str))
+            })
     } else {
         // Persistent reasoning is turned off, or a stale session sent "disabled".
         // Fall back to the highest supported reasoning level instead of forwarding
@@ -1782,6 +1766,70 @@ mod tests {
             assert_eq!(
                 body["reasoning"]["effort"], expected,
                 "{model_id} {wire_effort} {settings}"
+            );
+        }
+    }
+
+    #[test]
+    fn maps_codex_ultra_reasoning_effort_and_clamps_downward_by_model() {
+        let make_resolved = |id: &str, efforts: &[&str]| {
+            let model = super::super::providers::copilot_auth::CopilotModel {
+                id: id.into(),
+                model_picker_enabled: true,
+                supported_endpoints: vec!["/responses".into()],
+                reasoning_efforts: Some(efforts.iter().map(|e| (*e).to_string()).collect()),
+                ..Default::default()
+            };
+            super::super::providers::copilot_model_map::resolve_model(id, &[model])
+        };
+        let cases = [
+            (
+                "gpt-6.3-astra",
+                &["low", "medium", "high", "xhigh", "max"][..],
+                json!({}),
+                "max",
+            ),
+            (
+                "gpt-6.3-astra",
+                &["low", "medium", "high", "xhigh", "max"][..],
+                json!({"ultraReasoningEffort": "medium"}),
+                "medium",
+            ),
+            (
+                "gemini-4-neon",
+                &["low", "medium", "high", "xhigh"][..],
+                json!({"ultraReasoningEffort": "max"}),
+                "xhigh",
+            ),
+            (
+                "gemini-4-carbon",
+                &["low", "medium", "high"][..],
+                json!({"ultraReasoningEffort": "xhigh"}),
+                "high",
+            ),
+            (
+                "native-ultra-model",
+                &["low", "high", "ultra"][..],
+                json!({"ultraReasoningEffort": "max"}),
+                "ultra",
+            ),
+            (
+                "native-ultra-model",
+                &["low", "high", "ultra"][..],
+                json!({"ultraReasoningEffort": "low"}),
+                "low",
+            ),
+        ];
+        for (model_id, supported, settings, expected) in cases {
+            let resolved = make_resolved(model_id, supported);
+            let mut body = json!({
+                "model": model_id,
+                "reasoning": { "effort": "ultra" }
+            });
+            apply_codex_copilot_model(&mut body, resolved, &settings).unwrap();
+            assert_eq!(
+                body["reasoning"]["effort"], expected,
+                "{model_id} {settings}"
             );
         }
     }

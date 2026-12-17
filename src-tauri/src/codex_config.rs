@@ -81,21 +81,86 @@ const CODEX_REASONING_LEVEL_DESCRIPTIONS: &[(&str, &str)] = &[
     ("persistent", "Keep working on long-running tasks"),
 ];
 
-/// Canonical selectable target levels for Codex Persistent mode mapping.
-pub(crate) const PERSISTENT_REASONING_TARGET_LEVELS: &[&str] =
+/// Canonical selectable target levels for Codex reasoning mode mapping (Ultra / Persistent).
+pub(crate) const CODEX_REASONING_MAPPING_LEVELS: &[&str] =
     &["low", "medium", "high", "xhigh", "max"];
 
-/// Parse the configured Persistent reasoning target level from provider settings.
-/// Returns `None` when disabled ("off") or missing/unrecognized.
-pub(crate) fn persistent_reasoning_target(settings: &Value) -> Option<&'static str> {
-    let raw = settings
-        .get("persistentReasoningEffort")
-        .and_then(Value::as_str)?
-        .trim();
-    PERSISTENT_REASONING_TARGET_LEVELS
+fn parse_reasoning_mapping_target(
+    settings: &Value,
+    key: &str,
+    default: Option<&'static str>,
+) -> Option<&'static str> {
+    let Some(raw) = settings.get(key).and_then(Value::as_str).map(str::trim) else {
+        return default;
+    };
+    if raw.eq_ignore_ascii_case("off") {
+        return None;
+    }
+    CODEX_REASONING_MAPPING_LEVELS
         .iter()
         .copied()
         .find(|level| level.eq_ignore_ascii_case(raw))
+        .or(default)
+}
+
+/// Parse the configured Ultra reasoning target level from provider settings.
+/// Defaults to `"max"` (Level 5) when absent so legacy settings keep Ultra enabled.
+pub(crate) fn ultra_reasoning_target(settings: &Value) -> Option<&'static str> {
+    parse_reasoning_mapping_target(settings, "ultraReasoningEffort", Some("max"))
+}
+
+/// Parse the configured Persistent reasoning target level from provider settings.
+/// Returns `None` when disabled (`"off"`) or absent.
+pub(crate) fn persistent_reasoning_target(settings: &Value) -> Option<&'static str> {
+    parse_reasoning_mapping_target(settings, "persistentReasoningEffort", None)
+}
+
+/// Resolve a mapped target level against a model's supported reasoning levels.
+/// Prefers an exact match, otherwise clamps downward to the nearest lower
+/// non-`none` canonical level, falling back upward only if all supported levels
+/// are higher than the target.
+pub(crate) fn clamp_mapped_reasoning_effort<'a>(
+    target: &str,
+    supported: &'a [String],
+) -> Option<&'a str> {
+    const CANONICAL_LEVELS: &[&str] = &["minimal", "low", "medium", "high", "xhigh", "max"];
+    let find_supported = |candidate: &str| {
+        supported
+            .iter()
+            .find(|level| level.eq_ignore_ascii_case(candidate))
+            .map(String::as_str)
+    };
+    if let Some(exact) = find_supported(target) {
+        return Some(exact);
+    }
+    let target_idx = CANONICAL_LEVELS
+        .iter()
+        .position(|candidate| candidate.eq_ignore_ascii_case(target));
+    target_idx
+        .and_then(|idx| {
+            CANONICAL_LEVELS[..idx]
+                .iter()
+                .rev()
+                .find_map(|candidate| find_supported(candidate))
+        })
+        .or_else(|| {
+            target_idx.and_then(|idx| {
+                CANONICAL_LEVELS[idx + 1..]
+                    .iter()
+                    .find_map(|candidate| find_supported(candidate))
+            })
+        })
+        .or_else(|| {
+            supported
+                .iter()
+                .rev()
+                .find(|level| {
+                    !level.eq_ignore_ascii_case("none")
+                        && !level.eq_ignore_ascii_case("ultra")
+                        && !level.eq_ignore_ascii_case("persistent")
+                })
+                .map(String::as_str)
+        })
 }
 
 fn codex_reasoning_level_description(effort: &str) -> Option<&'static str> {
@@ -174,6 +239,12 @@ fn apply_codex_reasoning_level_override(
         .or_else(|| canonical.last().copied());
     if let Some(default_level) = default_level {
         entry_obj.insert("default_reasoning_level".to_string(), json!(default_level));
+    }
+    if let Some(multi_agent_effort) = spec.multi_agent_reasoning_effort.as_deref() {
+        entry_obj.insert(
+            "multi_agent_reasoning_effort".to_string(),
+            json!(multi_agent_effort),
+        );
     }
     true
 }
@@ -272,6 +343,8 @@ struct CodexCatalogModelSpec {
     /// template default is kept if it is still in the list, otherwise the last
     /// (highest) declared level wins.
     default_reasoning_level: Option<String>,
+    /// Resolved native reasoning effort Codex should use when Ultra mode is selected.
+    multi_agent_reasoning_effort: Option<String>,
 }
 
 fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
@@ -282,6 +355,7 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
     else {
         return Vec::new();
     };
+    let ultra_target = ultra_reasoning_target(settings);
     let persistent_enabled = persistent_reasoning_target(settings).is_some();
     let mut seen = std::collections::HashSet::new();
     let mut specs = Vec::new();
@@ -355,16 +429,17 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
                 .collect::<Vec<_>>();
             reasoning_levels = Some(supported.into_iter().map(str::to_string).collect());
         }
-        {
-            if let Some(ref mut levels) = reasoning_levels {
-                let has_reasoning = levels.iter().any(|l| l != "none");
-                if has_reasoning && !levels.iter().any(|l| l == "ultra") {
+        let mut multi_agent_reasoning_effort = None;
+        if let Some(ref mut levels) = reasoning_levels {
+            levels.retain(|level| level != "ultra" && level != "persistent");
+            let has_reasoning = levels.iter().any(|l| l != "none");
+            if has_reasoning {
+                if let Some(target) = ultra_target {
+                    multi_agent_reasoning_effort =
+                        clamp_mapped_reasoning_effort(target, levels).map(str::to_owned);
                     levels.push("ultra".to_string());
                 }
-                if persistent_enabled
-                    && has_reasoning
-                    && !levels.iter().any(|l| l == "persistent")
-                {
+                if persistent_enabled {
                     levels.push("persistent".to_string());
                 }
             }
@@ -386,6 +461,7 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
             input_modalities,
             reasoning_levels,
             default_reasoning_level,
+            multi_agent_reasoning_effort,
         });
     }
 
@@ -975,5 +1051,64 @@ mod tests {
             .filter_map(|item| item["effort"].as_str())
             .collect();
         assert_eq!(non_efforts, vec!["none"]);
+    }
+
+    #[test]
+    fn ultra_reasoning_mapping_controls_catalog_exposure_and_multi_agent_effort() {
+        let models = json!([
+            {"model": "gpt-6.3-astra", "supportedReasoningLevels": ["low", "medium", "high", "xhigh", "max"]},
+            {"model": "gemini-4-neon", "supportedReasoningLevels": ["low", "medium", "high", "xhigh"]},
+            {"model": "gemini-4-carbon", "supportedReasoningLevels": ["low", "medium", "high"]},
+            {"model": "non-reasoning", "supportedReasoningLevels": []}
+        ]);
+
+        let off_catalog = codex_model_catalog_from_settings(
+            &json!({
+                "ultraReasoningEffort": "off",
+                "modelCatalog": { "models": models }
+            }),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+        for entry in off_catalog["models"].as_array().unwrap() {
+            let efforts: Vec<&str> = entry["supported_reasoning_levels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|item| item["effort"].as_str())
+                .collect();
+            assert!(!efforts.contains(&"ultra"), "{}", entry["slug"]);
+            assert!(entry.get("multi_agent_reasoning_effort").is_none());
+        }
+
+        let max_catalog = codex_model_catalog_from_settings(
+            &json!({
+                "ultraReasoningEffort": "max",
+                "modelCatalog": { "models": models }
+            }),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+        let entries = max_catalog["models"].as_array().unwrap();
+        assert_eq!(entries[0]["multi_agent_reasoning_effort"], "max");
+        assert_eq!(entries[1]["multi_agent_reasoning_effort"], "xhigh");
+        assert_eq!(entries[2]["multi_agent_reasoning_effort"], "high");
+        assert!(entries[3].get("multi_agent_reasoning_effort").is_none());
+
+        let medium_catalog = codex_model_catalog_from_settings(
+            &json!({
+                "ultraReasoningEffort": "medium",
+                "modelCatalog": { "models": models }
+            }),
+            "",
+        )
+        .unwrap()
+        .unwrap();
+        let entries = medium_catalog["models"].as_array().unwrap();
+        assert_eq!(entries[0]["multi_agent_reasoning_effort"], "medium");
+        assert_eq!(entries[1]["multi_agent_reasoning_effort"], "medium");
+        assert_eq!(entries[2]["multi_agent_reasoning_effort"], "medium");
     }
 }

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { FileJson, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { CopilotAuthSection } from "./CopilotAuthSection";
 import {
@@ -18,10 +19,10 @@ import {
   isDecisionCatalogModel,
   isValidModelId,
 } from "@/utils/codexModelCatalog";
-import type { CodexCatalogModel, PersistentReasoningEffort } from "@/types";
+import type { CodexCatalogModel, CodexReasoningMappingEffort } from "@/types";
 
-const PERSISTENT_REASONING_OPTIONS: readonly {
-  value: PersistentReasoningEffort;
+const CODEX_REASONING_MAPPING_OPTIONS: readonly {
+  value: CodexReasoningMappingEffort;
   label: string;
 }[] = [
   { value: "off", label: "Off" },
@@ -103,9 +104,11 @@ interface CodexFormFieldsProps {
   selectedGitHubAccountId?: string | null;
   onGitHubAccountSelect?: (id: string | null) => void;
   modelMapping?: ReactNode;
-  persistentReasoningEffort?: PersistentReasoningEffort;
+  ultraReasoningEffort?: CodexReasoningMappingEffort;
+  onUltraReasoningEffortChange?: (effort: CodexReasoningMappingEffort) => void;
+  persistentReasoningEffort?: CodexReasoningMappingEffort;
   onPersistentReasoningEffortChange?: (
-    effort: PersistentReasoningEffort,
+    effort: CodexReasoningMappingEffort,
   ) => void;
   catalogModels: CodexCatalogModel[];
   onCatalogModelsChange: (models: CodexCatalogModel[]) => void;
@@ -118,6 +121,8 @@ export function CodexFormFields({
   selectedGitHubAccountId,
   onGitHubAccountSelect,
   modelMapping,
+  ultraReasoningEffort = "max",
+  onUltraReasoningEffortChange,
   persistentReasoningEffort = "off",
   onPersistentReasoningEffortChange,
   catalogModels,
@@ -221,24 +226,50 @@ export function CodexFormFields({
         />
       </SettingsSection>
       {modelMapping}
-      {onPersistentReasoningEffortChange && (
-        <SettingsSection title="Codex persistent reasoning">
-          <select
-            aria-label="Codex persistent reasoning"
-            value={persistentReasoningEffort}
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-            onChange={(event) =>
-              onPersistentReasoningEffortChange(
-                event.target.value as PersistentReasoningEffort,
-              )
-            }
-          >
-            {PERSISTENT_REASONING_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+      {(onUltraReasoningEffortChange || onPersistentReasoningEffortChange) && (
+        <SettingsSection title="Codex reasoning mapping">
+          {onUltraReasoningEffortChange && (
+            <div className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-4">
+              <Label htmlFor="codex-reasoning-ultra">Ultra</Label>
+              <select
+                id="codex-reasoning-ultra"
+                value={ultraReasoningEffort}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                onChange={(event) =>
+                  onUltraReasoningEffortChange(
+                    event.target.value as CodexReasoningMappingEffort,
+                  )
+                }
+              >
+                {CODEX_REASONING_MAPPING_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {onPersistentReasoningEffortChange && (
+            <div className="grid grid-cols-[80px_minmax(0,1fr)] items-center gap-4">
+              <Label htmlFor="codex-reasoning-persistent">Persistent</Label>
+              <select
+                id="codex-reasoning-persistent"
+                value={persistentReasoningEffort}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                onChange={(event) =>
+                  onPersistentReasoningEffortChange(
+                    event.target.value as CodexReasoningMappingEffort,
+                  )
+                }
+              >
+                {CODEX_REASONING_MAPPING_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </SettingsSection>
       )}
       <SettingsSection title="Enabled models" actions={catalogStatus}>

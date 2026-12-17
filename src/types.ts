@@ -36,7 +36,7 @@ export interface CodexCatalogModel {
   defaultReasoningLevel?: string;
 }
 
-export type PersistentReasoningEffort =
+export type CodexReasoningMappingEffort =
   | "off"
   | "low"
   | "medium"

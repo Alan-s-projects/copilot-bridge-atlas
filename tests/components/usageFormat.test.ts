@@ -8,6 +8,25 @@ import {
 } from "@/components/usage/format";
 
 describe("usage format helpers", () => {
+  it.each([
+    [35, 680964, 110, "99.9%"],
+    [1, 9999, 0, "99.9%"],
+    [0, 9999, 1, "99.9%"],
+    [71, 29, 0, "29.0%"],
+    [1, 2, 0, "66.6%"],
+  ] as const)(
+    "truncates cache hit labels for %i fresh, %i cached and %i written",
+    (freshInputTokens, cacheReadTokens, cacheCreationTokens, expected) => {
+      expect(
+        formatReadCacheHitRate({
+          freshInputTokens,
+          cacheReadTokens,
+          cacheCreationTokens,
+        }),
+      ).toBe(expected);
+    },
+  );
+
   it("uses server-normalized fresh input and excludes output from read hit rate", () => {
     const log = {
       appType: "codex",

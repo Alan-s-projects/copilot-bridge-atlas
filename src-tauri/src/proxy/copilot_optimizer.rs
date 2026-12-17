@@ -7,10 +7,6 @@ use uuid::Uuid;
 pub struct CopilotClassification {
     pub initiator: &'static str,
 }
-pub fn classify_responses_request(body: &Value) -> CopilotClassification {
-    classify_responses_request_with_headers(&HeaderMap::new(), body)
-}
-
 pub fn classify_responses_request_with_headers(
     headers: &HeaderMap,
     body: &Value,
@@ -110,7 +106,7 @@ mod tests {
             (json!([tool, {"type": "unknown"}]), "user"),
         ] {
             let body = json!({"input": input, "previous_response_id": "resp-previous"});
-            let result = classify_responses_request(&body);
+            let result = classify_responses_request_with_headers(&HeaderMap::new(), &body);
             assert_eq!(result.initiator, expected, "{body}");
         }
     }

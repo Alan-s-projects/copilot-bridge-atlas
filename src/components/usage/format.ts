@@ -4,9 +4,19 @@ import {
   type RequestLog,
 } from "@/types/usage";
 
+// Display only. Keep the original rate for chart points and color thresholds.
+export function formatCacheHitPercent(percent: number): string {
+  if (!Number.isFinite(percent)) return "--";
+  if (percent >= 100) return "100.0%";
+  const scaled = Math.max(0, percent) * 10;
+  // A computed 29% can arrive as 28.999999999999996.
+  const tenths = Math.trunc(scaled + scaled * Number.EPSILON);
+  return `${(Math.min(tenths, 999) / 10).toFixed(1)}%`;
+}
+
 export function formatReadCacheHitRate(log: InputTokenUsage): string {
   const rate = getReadCacheHitRate(log);
-  return rate == null ? "--" : `${(rate * 100).toFixed(1)}%`;
+  return rate == null ? "--" : formatCacheHitPercent(rate * 100);
 }
 
 export function formatCostBreakdown(

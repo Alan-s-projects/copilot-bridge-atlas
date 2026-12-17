@@ -22,7 +22,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { fmtInt, fmtUsd, parseFiniteNumber } from "./format";
+import {
+  fmtInt,
+  fmtUsd,
+  formatCacheHitPercent,
+  parseFiniteNumber,
+} from "./format";
 import { resolveUsageRange } from "@/lib/usageRange";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import type { TrendUnit, UsageRangeSelection } from "@/types/usage";
@@ -295,7 +300,9 @@ export function TrendTooltip({
             <span style={{ color: item.color }}>{item.name}</span>
             <span className="font-medium tabular-nums">
               {rates
-                ? `${item.value!.toFixed(1)}%`
+                ? item.dataKey === "cacheHitRate"
+                  ? formatCacheHitPercent(item.value!)
+                  : `${item.value!.toFixed(1)}%`
                 : costs
                   ? fmtUsd(item.value, 6)
                   : fmtInt(item.value, "en-US")}

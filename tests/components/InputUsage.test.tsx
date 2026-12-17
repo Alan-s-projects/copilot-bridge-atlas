@@ -50,9 +50,10 @@ describe("request input details", () => {
 
   it.each([
     [0, "0.0%", "text-red-700", "dark:text-red-400"],
-    [4996, "50.0%", "text-red-700", "dark:text-red-400"],
+    [4996, "49.9%", "text-red-700", "dark:text-red-400"],
     [5000, "50.0%", "text-orange-700", "dark:text-orange-400"],
-    [7996, "80.0%", "text-orange-700", "dark:text-orange-400"],
+    [7996, "79.9%", "text-orange-700", "dark:text-orange-400"],
+    [9999, "99.9%", "text-emerald-700", "dark:text-emerald-400"],
     [8000, "80.0%", "text-emerald-700", "dark:text-emerald-400"],
     [10000, "100.0%", "text-emerald-700", "dark:text-emerald-400"],
   ])(

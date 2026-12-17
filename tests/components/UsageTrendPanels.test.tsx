@@ -152,6 +152,21 @@ it("shows only present client legends and toggles a stacked cost without changin
   expect(cost.getByTestId("bar-clientCosts.codexDesktop")).toBeVisible();
 });
 
+it("truncates only the cache hit percentage in the rates tooltip", () => {
+  render(
+    <TrendTooltip
+      active
+      rates
+      payload={[
+        { dataKey: "cacheHitRate", name: "Read cache hit", value: 99.99 },
+        { dataKey: "successRate", name: "Success rate", value: 91.67 },
+      ]}
+    />,
+  );
+  expect(screen.getByText("99.9%")).toBeVisible();
+  expect(screen.getByText("91.7%")).toBeVisible();
+});
+
 it("formats client tooltip values as currency and shows the full bucket total", () => {
   render(
     <TrendTooltip

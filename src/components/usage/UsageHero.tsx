@@ -2,7 +2,12 @@ import { useTranslation } from "react-i18next";
 import { Card, CardContent } from "@/components/ui/card";
 import { useUsageSummary } from "@/lib/query/usage";
 import { Loader2 } from "lucide-react";
-import { fmtUsd, formatTokensShort, parseFiniteNumber } from "./format";
+import {
+  fmtUsd,
+  formatCacheHitPercent,
+  formatTokensShort,
+  parseFiniteNumber,
+} from "./format";
 import { InputUsageHeading, InputUsageValue } from "./InputUsage";
 import type { UsageRangeSelection, UsageSummary } from "@/types/usage";
 
@@ -80,7 +85,6 @@ export function UsageSummaryCard({
       : "--";
 
   const hitPercent = Math.max(0, Math.min(100, hitRate * 100));
-  const hitPercentLabel = hitPercent.toFixed(hitPercent >= 99.95 ? 0 : 1);
   return (
     <Card
       role="region"
@@ -132,7 +136,7 @@ export function UsageSummaryCard({
                       <InputUsageValue
                         fresh={input}
                         cached={cacheRead}
-                        hit={`${hitPercentLabel}%`}
+                        hit={formatCacheHitPercent(hitPercent)}
                         hitRate={
                           input + cacheRead + cacheWrite > 0
                             ? hitPercent / 100

@@ -3,11 +3,11 @@
 Atlas includes instruction data from OpenAI Codex, licensed under Apache-2.0:
 
 - Repository: https://github.com/openai/codex
-- Release: `rust-v0.177.4`
-- Commit: `50c90d2e9294930c2a5ee77eb106498f1e2a096e`
+- Release: `rust-v0.178.0`
+- Commit: `1009efd55b938f3e7c7e04d2ca19e4e54b2d389d`
 - Source: `codex-rs/models-manager/models.json`
 - Extracted entries: `gpt-6-astra`, `gpt-6-luna`, `gpt-6-sol`, `gpt-6.1-sol`,
-  `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.3-astra`
+  `gpt-6.1-terra`, `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.3-astra`
 - Snapshot: `src-tauri/src/resources/openai-codex-instructions.json`
 
 Modification notice: Atlas extracts each entry's complete `model_messages`

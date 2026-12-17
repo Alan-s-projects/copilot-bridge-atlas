@@ -1,4 +1,5 @@
 //! Copilot request classification and stable interaction identity for Codex.
+use http::HeaderMap;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -7,6 +8,24 @@ pub struct CopilotClassification {
     pub initiator: &'static str,
 }
 pub fn classify_responses_request(body: &Value) -> CopilotClassification {
+    classify_responses_request_with_headers(&HeaderMap::new(), body)
+}
+
+pub fn classify_responses_request_with_headers(
+    headers: &HeaderMap,
+    body: &Value,
+) -> CopilotClassification {
+    let is_subagent = headers
+        .get("x-openai-subagent")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| !value.trim().is_empty());
+    let is_memgen = headers
+        .get("x-openai-memgen-request")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"));
+    if is_subagent || is_memgen {
+        return CopilotClassification { initiator: "agent" };
+    }
     let initiator_for_item = |item: &Value| {
         let item_type = item.get("type").and_then(Value::as_str);
         if item_type.is_some_and(super::providers::codex_chat_history::is_call_output_item_type) {
@@ -94,6 +113,23 @@ mod tests {
             let result = classify_responses_request(&body);
             assert_eq!(result.initiator, expected, "{body}");
         }
+    }
+    #[test]
+    fn responses_classification_marks_codex_subagents_and_memgen_as_agent() {
+        let user_body = json!({"input": [{"role": "user", "content": "Consolidate memories"}]});
+        let mut subagent_headers = HeaderMap::new();
+        subagent_headers.insert("x-openai-subagent", "memory_consolidation".parse().unwrap());
+        assert_eq!(
+            classify_responses_request_with_headers(&subagent_headers, &user_body).initiator,
+            "agent"
+        );
+
+        let mut memgen_headers = HeaderMap::new();
+        memgen_headers.insert("x-openai-memgen-request", "true".parse().unwrap());
+        assert_eq!(
+            classify_responses_request_with_headers(&memgen_headers, &user_body).initiator,
+            "agent"
+        );
     }
     #[test]
     fn test_interaction_id_stable_for_same_session() {

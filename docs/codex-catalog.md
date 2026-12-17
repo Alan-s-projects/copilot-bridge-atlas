@@ -1,8 +1,8 @@
 # Atlas Codex Catalog
 
 Atlas combines Copilot capabilities with unchanged OpenAI Codex instruction data.
-The instruction source is pinned to OpenAI Codex release `rust-v0.177.4`, commit
-`50c90d2e9294930c2a5ee77eb106498f1e2a096e`, file
+The instruction source is pinned to OpenAI Codex release `rust-v0.178.0`, commit
+`1009efd55b938f3e7c7e04d2ca19e4e54b2d389d`, file
 `codex-rs/models-manager/models.json`. Generation never reads `models_cache.json`
 or fetches a newer prompt at application startup.
 
@@ -12,6 +12,7 @@ or fetches a newer prompt at application startup.
 | `gpt-6-luna` | `gpt-6-luna` |
 | `gpt-6-sol` | `gpt-6-sol` |
 | `gpt-6.1-sol` | `gpt-6.1-sol` |
+| `gpt-6.1-terra` | `gpt-6.1-terra` |
 | `gpt-6.2-astra` | `gpt-6.2-astra` |
 | `gpt-6.2-sol` | `gpt-6.2-sol` |
 | `gpt-6.3-astra` | `gpt-6.3-astra` |
@@ -27,7 +28,7 @@ actual model ID, provider, routing, enabled choices, or billing model.
 
 - `src-tauri/src/resources/codex-model-template.json` contains the small,
   model-neutral Codex compatibility profile.
-- `src-tauri/src/resources/openai-codex-instructions.json` contains the seven
+- `src-tauri/src/resources/openai-codex-instructions.json` contains the eight
   complete, unchanged upstream `model_messages` objects, source provenance,
   and SHA-256 fingerprints. The former Atlas-authored prompt is removed.
 - Model identity, context limits, parallel calls, image input, and supported
@@ -58,8 +59,8 @@ snapshot, distinguishes absent keys from explicit nulls, and reports untracked
 GPT-6 profiles. Exit code 1 means a maintainer review is needed; it does not
 establish incompatibility or update the pin automatically. `--check` remains
 the separate fidelity check against the already-reviewed pin.
-The `rust-v0.177.4` comparison also reports `gpt-6.1-terra`; it remains
-outside the maintained profile list for this update.
+The `rust-v0.178.0` refresh adds the dedicated `gpt-6.1-terra` profile so all
+upstream GPT-6 profiles are tracked with zero drift.
 
 When a refresh is warranted, update the pin and maintained profile list in the
 vendor script and Rust validator together, regenerate the snapshot and licenses,
@@ -151,6 +152,7 @@ Responses captures matched the expected prompts.
 | GPT-6 Luna | 17,793 | 2,744 |
 | GPT-6 Sol | 18,748 | 2,903 |
 | GPT-6.1 Sol | 21,524 | 3,320 |
+| GPT-6.1 Terra | 21,175 | 3,268 |
 | GPT-6.2 Astra | 25,933 | 3,973 |
 | GPT-6.2 Sol | 25,933 | 3,973 |
 | GPT-6.3 Astra | 18,141 | 2,842 |

@@ -187,8 +187,11 @@ impl Database {
             }
         };
 
-        if reclaimed_rows > 0 {
-            let conn = lock_conn!(self.conn);
+        let conn = lock_conn!(self.conn);
+        let freelist_pages: i64 = conn
+            .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+            .unwrap_or(0);
+        if reclaimed_rows > 0 || freelist_pages > 0 {
             if let Err(e) = conn.execute_batch("PRAGMA incremental_vacuum;") {
                 log::warn!("Database incremental vacuum failed: {e}");
             }

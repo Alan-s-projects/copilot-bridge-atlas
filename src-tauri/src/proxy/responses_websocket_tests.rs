@@ -294,7 +294,7 @@ where
 }
 
 #[tokio::test]
-async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdown() {
+async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_shutdown() {
     use super::super::{
         provider_router::ProviderRouter,
         providers::{codex_chat_history::CodexChatHistoryStore, copilot_auth::CopilotModel},
@@ -318,7 +318,7 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
         )
         .await
         .unwrap();
-        for id in ["r1", "r2"] {
+        for id in ["r1", "r2", "r3", "r4"] {
             let create: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
             assert_eq!(create["type"], "response.create");
             assert_eq!(create["model"], "allowed");
@@ -335,7 +335,13 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
                 let cancel: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
                 assert_eq!(cancel["type"], "response.cancel");
             }
-            let done = json!({"type":"response.completed","response":{"id":format!("{id}-terminal"),"model":"allowed","usage":{"input_tokens":5,"output_tokens":2}}}).to_string();
+            let kind = match id {
+                "r1" => "response.completed",
+                "r2" => "response.cancelled",
+                "r3" => "response.incomplete",
+                _ => "response.failed",
+            };
+            let done = json!({"type":kind,"response":{"id":format!("{id}-terminal"),"model":"allowed","usage":{"input_tokens":5,"output_tokens":2}}}).to_string();
             ws.send(UpMessage::Text(done.clone())).await.unwrap();
             ws.send(UpMessage::Text(done)).await.unwrap();
         }
@@ -427,7 +433,7 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
             .unwrap()
     };
     assert_eq!(logs().total, 0, "Upgrade-only must not be billed");
-    for id in ["r1", "r2"] {
+    for id in ["r1", "r2", "r3", "r4"] {
         if id == "r2" {
             let disabled = Provider::with_id(
                 "fixture".into(),
@@ -463,7 +469,7 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
             .unwrap();
         let denied: Value = serde_json::from_str(&next_text(&mut client).await).unwrap();
         assert_eq!(denied["type"], "error");
-        let create = if id == "r1" {
+        let create = if id != "r2" {
             json!({"type":"response.create","model":"allowed"})
         } else {
             json!({"type":"response.create","previous_response_id":"r1"})
@@ -503,8 +509,36 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
     }
     assert_eq!(
         logs().total,
-        2,
+        4,
         "One usage row per terminal ID, not one per socket/event"
+    );
+    let mut statuses = Vec::new();
+    for row in logs().data {
+        statuses.push(row.status_code);
+        assert_eq!((row.input_tokens, row.output_tokens), (5, 2));
+        if row.status_code != 200 {
+            let detail = db
+                .get_request_diagnostics(&row.request_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                detail.failure_stage.as_deref(),
+                Some(match row.status_code {
+                    499 => "response.cancelled",
+                    520 => "response.incomplete",
+                    502 => "response.failed",
+                    _ => panic!("unexpected terminal status"),
+                })
+            );
+        }
+    }
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 499, 502, 520]);
+    assert_eq!(
+        db.get_usage_summary(None, None, None, None, None)
+            .unwrap()
+            .success_rate,
+        25.0
     );
     db.conn
         .lock()
@@ -525,7 +559,7 @@ async fn full_relay_authorizes_each_create_logs_two_responses_and_honors_shutdow
         denied["type"], "error",
         "Deleting pinned provider must fail closed"
     );
-    assert_eq!(logs().total, 2);
+    assert_eq!(logs().total, 4);
     stop.send(true).unwrap();
     timeout(Duration::from_secs(5), async {
         loop {

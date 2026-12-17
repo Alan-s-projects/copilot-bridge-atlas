@@ -159,6 +159,7 @@ pub(crate) fn clamp_mapped_reasoning_effort<'a>(
                     !level.eq_ignore_ascii_case("none")
                         && !level.eq_ignore_ascii_case("ultra")
                         && !level.eq_ignore_ascii_case("persistent")
+                        && !level.eq_ignore_ascii_case("disabled")
                 })
                 .map(String::as_str)
         })

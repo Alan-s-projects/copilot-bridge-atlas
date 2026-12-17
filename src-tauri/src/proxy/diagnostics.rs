@@ -309,6 +309,29 @@ impl RequestDiagnostics {
         details.snapshot.response_body = Some(body);
     }
 
+    // The WebSocket relay has already logged the terminal usage. Attach the
+    // reason to that same row without recording a second, zero-token failure.
+    pub(super) async fn websocket_terminal(&self, id: String, kind: &str, response: &Value) {
+        let db = self.db.clone();
+        let reason = response
+            .get("error")
+            .filter(|v| !v.is_null())
+            .or_else(|| response.get("incomplete_details"));
+        let detail = RequestDiagnosticDetail {
+            failure_stage: Some(kind.to_owned()),
+            response_body: reason.map(|value| {
+                let text = value.to_string();
+                snapshot_body(text.as_bytes(), text.len())
+            }),
+            ..Default::default()
+        };
+        match tokio::task::spawn_blocking(move || db.save_request_diagnostics(&id, &detail)).await {
+            Ok(Ok(())) => (),
+            Ok(Err(e)) => log::warn!("Failed to save WebSocket diagnostic: {e}"),
+            Err(e) => log::warn!("WebSocket diagnostic task failed: {e}"),
+        }
+    }
+
     pub async fn failed_event(&self, event: &Value, raw_data: Option<&str>) {
         let error = event
             .pointer("/response/error")

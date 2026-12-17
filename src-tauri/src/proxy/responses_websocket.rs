@@ -556,14 +556,25 @@ async fn relay(
                                 if let Some(request) = active.take() {
                                     let ctx = request.ctx;
                                     let kind = event["type"].as_str().unwrap_or_default();
-                                    if kind == "response.failed" { ctx.diagnostics.failed_event(&event, None).await; }
+                                    // These are local history codes, not HTTP responses. The
+                                    // terminal event is forwarded verbatim, including usage.
+                                    let status = match kind {
+                                        "response.completed" => 200,
+                                        "response.cancelled" => 499,
+                                        "response.incomplete" => 520,
+                                        _ => 502,
+                                    };
                                     // Terminal ID is sufficient for a real zero-token response,
                                     // but connect-only and unknown terminal events never log.
                                     let mut usage = TokenUsage::from_codex_response_auto(response).unwrap_or_default();
                                     usage.message_id = response["id"].as_str().map(str::to_owned);
+                                    let diagnostic_id = (status != 200).then(|| usage.dedup_request_id("codex", &provider.id));
                                     log_usage(&state, &provider.id, "codex", ctx.outbound_model.as_deref().unwrap_or(&ctx.request_model),
                                         &ctx.request_model, usage, ctx.latency_ms(), request.first_event_ms, true,
-                                        if kind == "response.failed" { 502 } else { 200 }, Some(ctx.session_id.clone()), ctx.reasoning_effort, ctx.client).await;
+                                        status, Some(ctx.session_id), ctx.reasoning_effort, ctx.client).await;
+                                    if let Some(id) = diagnostic_id {
+                                        ctx.diagnostics.websocket_terminal(id, kind, response).await;
+                                    }
                                 }
                             } else if event["type"] == "error" {
                                 if let Some(request) = active.take() { request.ctx.diagnostics.failed_event(&event, None).await; }

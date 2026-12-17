@@ -30,6 +30,8 @@ export default defineConfig({
             return "radix";
           }
           if (
+            // Shared by the shell and Recharts. Keep it out of the lazy chart chunk.
+            id.includes("/clsx/") ||
             id.includes("react-dom") ||
             id.includes("/react/") ||
             id.includes("scheduler") ||

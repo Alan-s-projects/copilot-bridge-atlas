@@ -106,9 +106,13 @@ def check_startup(app, report_path):
                 wait_for(first, navigation_ready, "initial React navigation mount")
             finally:
                 stop(first)
-            with socket.socket() as probe:
+            # Both listeners must bind successfully, even when Atlas's default
+            # Claude port is already in use. Reserve distinct ports together.
+            with socket.socket() as probe, socket.socket() as claude:
                 probe.bind(("127.0.0.1", 0))
+                claude.bind(("127.0.0.1", 0))
                 port = probe.getsockname()[1]
+                claude_port = claude.getsockname()[1]
             with sqlite3.connect(data / "copilot-bridge-atlas.db") as db:
                 provider_id, raw = db.execute(
                     "SELECT id, settings_config FROM providers WHERE app_type='codex'"
@@ -125,10 +129,18 @@ def check_startup(app, report_path):
                     "UPDATE proxy_config SET proxy_enabled=1, listen_address='127.0.0.1', listen_port=? WHERE app_type='codex'",
                     (port,),
                 )
+                db.execute(
+                    "INSERT OR REPLACE INTO settings(key,value) VALUES ('claude_gateway',?)",
+                    (json.dumps({"address": "127.0.0.1", "port": claude_port}),),
+                )
             restart_offset = log.stat().st_size
             second = subprocess.Popen([str(executable)], env=env, stdout=output, stderr=output)
             try:
-                wait_for(second, lambda: navigation_ready(restart_offset), "React navigation mount after restart")
+                wait_for(
+                    second,
+                    lambda: navigation_ready(restart_offset),
+                    "React navigation mount after restart",
+                )
 
                 def get(path):
                     with opener.open(f"http://127.0.0.1:{port}{path}", timeout=2) as response:

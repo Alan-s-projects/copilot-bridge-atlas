@@ -88,6 +88,13 @@ def check_startup(app, report_path):
         data = home / ".copilot-bridge-atlas"
         log = data / "logs/copilot-bridge-atlas.log"
 
+        def navigation_ready(offset=0):
+            if not log.exists():
+                return False
+            with log.open("rb") as stream:
+                stream.seek(offset)
+                return b"Atlas navigation mounted" in stream.read()
+
         with (home / "process.log").open("w", encoding="utf-8") as output:
             first = subprocess.Popen([str(executable)], env=env, stdout=output, stderr=output)
             try:
@@ -96,6 +103,7 @@ def check_startup(app, report_path):
                     lambda: log.exists() and "Main page loaded;" in log.read_text(encoding="utf-8"),
                     "initial WebView page load",
                 )
+                wait_for(first, navigation_ready, "initial React navigation mount")
             finally:
                 stop(first)
             with socket.socket() as probe:
@@ -117,8 +125,11 @@ def check_startup(app, report_path):
                     "UPDATE proxy_config SET proxy_enabled=1, listen_address='127.0.0.1', listen_port=? WHERE app_type='codex'",
                     (port,),
                 )
+            restart_offset = log.stat().st_size
             second = subprocess.Popen([str(executable)], env=env, stdout=output, stderr=output)
             try:
+                wait_for(second, lambda: navigation_ready(restart_offset), "React navigation mount after restart")
+
                 def get(path):
                     with opener.open(f"http://127.0.0.1:{port}{path}", timeout=2) as response:
                         if response.status != 200:
@@ -142,6 +153,7 @@ def check_startup(app, report_path):
                     raise RuntimeError("Startup changed a Codex validation file.")
                 report = {
                     "webview_page_loaded": True,
+                    "react_navigation_mounted_twice": True,
                     "proxy_health_http_status": 200,
                     "model_discovery_http_status": 200,
                     "generated_catalog_written": True,

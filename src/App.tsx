@@ -1,6 +1,8 @@
 import { useClaudeMappings } from "@/hooks/useClaudeMappings";
 import { MappingCountBadge } from "@/components/settings/MappingCountBadge";
 import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { info } from "@tauri-apps/plugin-log";
 import {
   Settings,
   LayoutDashboard,
@@ -43,6 +45,13 @@ export default function App() {
   const provider =
     data?.providers[data.currentProviderId] ??
     Object.values(data?.providers ?? {})[0];
+
+  // A finished WebView load alone doesn't mean the JS entry point ran.
+  useEffect(() => {
+    if (isTauri() && document.querySelector("nav [aria-current='page']")) {
+      void info("Atlas navigation mounted").catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     let off: (() => void) | undefined;

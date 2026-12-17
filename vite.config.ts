@@ -12,6 +12,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // React needs the CommonJS interop helper before charts can use React.
+          // Letting charts own it creates a cycle that breaks production startup.
+          if (id === "\0commonjsHelpers.js") return "react-vendor";
           if (!id.includes("node_modules")) return;
           if (
             id.includes("recharts") ||

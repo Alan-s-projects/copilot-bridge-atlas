@@ -39,6 +39,8 @@ In Atlas 8.1.1 and later, manage decision-model access under **Settings → Mode
 
 ### WebSocket
 
+Atlas records one usage row per terminal response ID. Local history codes are `200` for completed, `499` for cancelled, `520` for incomplete, and `502` for failed. Only completed responses count as successes. Reported tokens still count toward usage for every outcome. These codes do not change the events sent to clients.
+
 Connect a native WebSocket client to `ws://127.0.0.1:<responses-port>/v1/responses`. Send native `response.create` frames with top-level `model` and `input`, not a nested Realtime API request:
 
 ```json

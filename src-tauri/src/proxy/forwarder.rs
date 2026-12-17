@@ -857,91 +857,58 @@ pub(crate) fn apply_copilot_reasoning_effort(
     supported: Option<&[String]>,
     settings: &Value,
 ) {
-    // An explicit empty list means no reasoning support. Do not manufacture a
-    // GPT-style effort for this model or forward a disabled-reasoning parameter.
-    let Some(supported) = supported else {
+    let Some(object) = body.as_object_mut() else {
         return;
     };
-    if supported.is_empty() {
-        if let Some(object) = body.as_object_mut() {
-            object.remove("reasoning");
-        }
+    if supported == Some(&[]) {
+        object.remove("reasoning");
         return;
     }
-    let Some(requested) = body
-        .pointer("/reasoning/effort")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-    else {
+    let Some(reasoning) = object.get_mut("reasoning").and_then(Value::as_object_mut) else {
         return;
     };
-    const CANONICAL_EFFORTS: &[&str] = &[
-        "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-    ];
-    let is_ultra_wire = requested.eq_ignore_ascii_case("ultra");
-    let is_persistent_wire =
+    let Some(requested) = reasoning.get("effort").and_then(Value::as_str) else {
+        return;
+    };
+    let persistent =
         requested.eq_ignore_ascii_case("disabled") || requested.eq_ignore_ascii_case("persistent");
-    let mapped_target = if is_persistent_wire {
+    let ultra = requested.eq_ignore_ascii_case("ultra");
+    let Some(levels) = supported else {
+        // Unknown capabilities: keep ordinary efforts but never leak a mode alias.
+        if persistent || ultra {
+            reasoning.remove("effort");
+            if reasoning.is_empty() {
+                object.remove("reasoning");
+            }
+        }
+        return;
+    };
+    let exact = |name: &str| {
+        levels
+            .iter()
+            .find(|s| s.eq_ignore_ascii_case(name))
+            .map(String::as_str)
+    };
+    let target = if persistent {
         crate::codex_config::persistent_reasoning_target(settings)
-    } else if is_ultra_wire {
+    } else if ultra {
         crate::codex_config::ultra_reasoning_target(settings)
     } else {
         None
     };
-    let resolved_level = if let Some(target) = mapped_target {
-        if is_ultra_wire {
-            // If the model natively advertises "ultra" and the user kept the
-            // default Level 5 ("max") mapping, preserve native "ultra"; otherwise
-            // honor the configured mapped level.
-            if target.eq_ignore_ascii_case("max") {
-                supported
-                    .iter()
-                    .find(|level| level.eq_ignore_ascii_case("ultra"))
-                    .map(String::as_str)
-                    .or_else(|| {
-                        crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
-                    })
-            } else {
-                crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
-            }
-        } else {
-            crate::codex_config::clamp_mapped_reasoning_effort(target, supported)
-        }
-    } else if !is_persistent_wire {
-        supported
-            .iter()
-            .find(|level| level.eq_ignore_ascii_case(&requested))
-            .map(String::as_str)
-            .or_else(|| {
-                CANONICAL_EFFORTS
-                    .iter()
-                    .rev()
-                    .find_map(|candidate| {
-                        supported
-                            .iter()
-                            .find(|s| s.eq_ignore_ascii_case(candidate))
-                            .map(String::as_str)
-                    })
-                    .or_else(|| supported.last().map(String::as_str))
-            })
-    } else {
-        // Persistent reasoning is turned off, or a stale session sent "disabled".
-        // Fall back to the highest supported reasoning level instead of forwarding
-        // an unsupported "disabled" effort to Copilot.
-        CANONICAL_EFFORTS
-            .iter()
-            .rev()
-            .find_map(|candidate| {
-                supported
-                    .iter()
-                    .find(|s| s.eq_ignore_ascii_case(candidate))
-                    .map(String::as_str)
-            })
-            .or_else(|| supported.last().map(String::as_str))
+    let resolved = match target {
+        Some("max") if ultra => exact("ultra")
+            .or_else(|| crate::codex_config::clamp_mapped_reasoning_effort("max", levels)),
+        Some(target) => crate::codex_config::clamp_mapped_reasoning_effort(target, levels),
+        None if persistent => crate::codex_config::clamp_mapped_reasoning_effort("max", levels),
+        // An explicit supported `none` must survive. Never choose it as a fallback.
+        None => exact(requested)
+            .or_else(|| exact("ultra"))
+            .or_else(|| crate::codex_config::clamp_mapped_reasoning_effort("max", levels)),
     };
-    if let Some(level) = resolved_level.filter(|level| !level.eq_ignore_ascii_case("none")) {
-        body["reasoning"]["effort"] = json!(level);
-    } else if let Some(object) = body.as_object_mut() {
+    if let Some(level) = resolved {
+        reasoning.insert("effort".into(), json!(level));
+    } else {
         object.remove("reasoning");
     }
 }
@@ -1707,6 +1674,23 @@ mod tests {
         let transport = apply_codex_copilot_model(&mut body, resolved, &json!({})).unwrap();
         assert_eq!(transport.endpoint, "/responses");
         assert_eq!(body["reasoning"]["effort"], "max");
+    }
+
+    #[test]
+    fn missing_capabilities_do_not_leak_special_modes_or_drop_ordinary_efforts() {
+        for mode in ["disabled", "persistent", "ultra"] {
+            let mut body = json!({"reasoning":{"effort":mode,"summary":"auto"}});
+            apply_copilot_reasoning_effort(&mut body, None, &json!({}));
+            assert_eq!(body, json!({"reasoning":{"summary":"auto"}}));
+            let mut body = json!({"reasoning":{"effort":mode}});
+            apply_copilot_reasoning_effort(&mut body, None, &json!({}));
+            assert_eq!(body, json!({}));
+        }
+        for effort in ["high", "none", "custom"] {
+            let mut body = json!({"reasoning":{"effort":effort}});
+            apply_copilot_reasoning_effort(&mut body, None, &json!({}));
+            assert_eq!(body["reasoning"]["effort"], effort);
+        }
     }
 
     #[test]
@@ -2583,6 +2567,9 @@ mod tests {
                         "ultra",
                         Some("high"),
                     ),
+                    (vec!["none", "high"], Value::Null, "none", Some("none")),
+                    (vec!["none"], Value::Null, "none", Some("none")),
+                    (vec!["none"], Value::Null, "ultra", None),
                     (vec![], Value::Null, "ultra", None),
                 ] {
                     let upstream =

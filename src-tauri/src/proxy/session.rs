@@ -4,6 +4,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionIdSource {
     MetadataSessionId,
+    PromptCacheKey,
     Header,
     Generated,
 }
@@ -21,63 +22,46 @@ fn extract_responses_session(
     body: &serde_json::Value,
     prefix: &str,
 ) -> Option<SessionIdResult> {
-    // 1. Extract from headers
-    let header_names = &[
-        "session_id",
-        "x-session-id",
-        "session-id",
-        "thread-id",
-        "x-client-request-id",
-    ];
-    for header_name in header_names {
-        if let Some(value) = headers.get(*header_name) {
-            if let Ok(session_id) = value.to_str() {
-                let session_id = session_id.trim();
-                // Responses The client's Session ID is usually longer (UUID format)
-                if session_id.len() > 20 {
-                    return Some(SessionIdResult {
-                        session_id: format!("{prefix}_{session_id}"),
-                        source: SessionIdSource::Header,
-                        client_provided: true,
-                    });
-                }
-            }
-        }
-    }
-
-    // 2. Extract from body.metadata.session_id
-    if let Some(session_id) = body
-        .get("metadata")
-        .and_then(|m| m.get("session_id"))
-        .and_then(|v| v.as_str())
-    {
-        let session_id = session_id.trim();
-        if session_id.len() > 10 {
-            return Some(SessionIdResult {
-                session_id: format!("{prefix}_{session_id}"),
-                source: SessionIdSource::MetadataSessionId,
-                client_provided: true,
-            });
-        }
-    }
-
-    // 3. Extract from body.prompt_cache_key (Codex Desktop / CLI thread key)
-    if let Some(session_id) = body.get("prompt_cache_key").and_then(|v| v.as_str()) {
-        let session_id = session_id.trim();
-        if session_id.len() > 10 {
-            return Some(SessionIdResult {
-                session_id: format!("{prefix}_{session_id}"),
-                source: SessionIdSource::MetadataSessionId,
-                client_provided: true,
-            });
-        }
-    }
-
-    // previous_response_id is the response cursor in the Responses protocol, not a stable session identity.
-    // When Chat/Responses is bridged, this value usually comes from the random response id returned by the upstream in each round;
-    // If it is used as prompt_cache_key or Codex session header, it will cause the cache key to be changed in each round of requests.
-
-    None
+    let header = |name: &str| {
+        headers
+            .get(name)?
+            .to_str()
+            .ok()
+            .map(str::trim)
+            .filter(|s| s.len() > 20)
+    };
+    let field = |path: &str| {
+        body.pointer(path)?
+            .as_str()
+            .map(str::trim)
+            .filter(|s| s.len() > 10)
+    };
+    // A child thread can share its parent's session. Prefer the most specific
+    // ID, with request-scoped IDs only as a last resort for older clients.
+    let (id, source) = header("thread-id")
+        .map(|s| (s, SessionIdSource::Header))
+        .or_else(|| {
+            field("/client_metadata/thread_id").map(|s| (s, SessionIdSource::MetadataSessionId))
+        })
+        .or_else(|| {
+            ["session_id", "x-session-id", "session-id"]
+                .into_iter()
+                .find_map(header)
+                .map(|s| (s, SessionIdSource::Header))
+        })
+        .or_else(|| {
+            field("/client_metadata/session_id")
+                .or_else(|| field("/metadata/session_id"))
+                .map(|s| (s, SessionIdSource::MetadataSessionId))
+        })
+        .or_else(|| field("/prompt_cache_key").map(|s| (s, SessionIdSource::PromptCacheKey)))
+        .or_else(|| header("x-client-request-id").map(|s| (s, SessionIdSource::Header)))?;
+    // previous_response_id is a response cursor, never a session identity.
+    Some(SessionIdResult {
+        session_id: format!("{prefix}_{id}"),
+        source,
+        client_provided: true,
+    })
 }
 
 fn generate_new_session_id() -> SessionIdResult {
@@ -145,7 +129,35 @@ mod tests {
             result.session_id,
             "codex_01a281bf-8a7f-7442-81e2-f1e52d6fd1cc"
         );
-        assert_eq!(result.source, SessionIdSource::MetadataSessionId);
+        assert_eq!(result.source, SessionIdSource::PromptCacheKey);
         assert!(result.client_provided);
+    }
+    #[test]
+    fn stable_thread_and_session_ids_survive_rotating_request_ids() {
+        let mut headers = HeaderMap::new();
+        for request in ["request-1111111111111111", "request-2222222222222222"] {
+            headers.insert("x-client-request-id", request.parse().unwrap());
+            let mut body = json!({"client_metadata":{"thread_id":"specific-thread", "session_id":"root-session"},"metadata":{"session_id":"legacy-session"},"prompt_cache_key":"shared-cache"});
+            for (expected, path) in [
+                ("specific-thread", "/client_metadata/thread_id"),
+                ("root-session", "/client_metadata/session_id"),
+                ("legacy-session", "/metadata/session_id"),
+                ("shared-cache", "/prompt_cache_key"),
+            ] {
+                assert_eq!(
+                    extract_session_id(&headers, &body).session_id,
+                    format!("codex_{expected}")
+                );
+                *body.pointer_mut(path).unwrap() = json!("  ");
+            }
+        }
+        headers.insert("session-id", "shared-parent-session-id".parse().unwrap());
+        for child in ["child-thread-1", "child-thread-2"] {
+            let body = json!({"client_metadata":{"thread_id":child}});
+            assert_eq!(
+                extract_session_id(&headers, &body).session_id,
+                format!("codex_{child}")
+            );
+        }
     }
 }

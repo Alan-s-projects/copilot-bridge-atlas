@@ -1,0 +1,25 @@
+name: Publish Beta
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      beta: ${{ steps.timestamp.outputs.beta }}
+    steps:
+      - id: timestamp
+        run: echo "beta=$(date -u +Beta-%Y-%m%d-%H%M)" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    uses: ./.github/workflows/release.yml
+    permissions:
+      contents: write
+    with:
+      beta_version: ${{ needs.version.outputs.beta }}

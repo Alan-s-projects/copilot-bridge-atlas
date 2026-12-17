@@ -31,7 +31,7 @@ In Usage → Request Logs, failed status codes open a centered detail dialog. Fa
 - **Routing:** existing Responses API and Messages API listener controls, plus collapsed endpoint directories. Each endpoint expands to a short description and sample input/output. The directory shares the backend route registry; see [native APIs](api-endpoints.md).
 - **Settings:** appearance/startup, outbound networking, GitHub authentication, unified model catalog, and About.
 
-The application checks for a newer stable Atlas release on startup. Settings in
+Stable builds check for a newer stable Atlas release on startup. Settings in
 the main navigation and About in the Settings sidebar show compact **1** badges
 when an update is available. Both badges and About's existing release banner use
 the same result. Opening About or viewing the release does not dismiss the
@@ -159,6 +159,12 @@ settings. Protocol adapters and message-ID repairs remain necessary for existing
 Codex conversations and Copilot's supported transports.
 
 The Windows build checks packaged shortcut targets, icon sources, and application IDs before writing the MSI and SHA256 file to `release/`. Run `scripts/check-msi-shortcuts.ps1 -Path <installer.msi>` to check an existing installer. A reviewed PR targets `master` and release PRs include matching versions in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, plus `docs/releases/<version>.md`.
+
+For a beta, run **Actions → Publish Beta → Run workflow** on `master`.
+The workflow assigns one UTC label (for example, `Beta-2026-1217-1327`) to
+About and both installer filenames. It publishes a GitHub pre-release tagged
+`beta-2026-1217-1327` without changing Latest or the numeric package versions.
+Beta builds skip update checks entirely. Download subsequent builds manually.
 
 The Atlas Release workflow builds and checks each PR on Windows and the
 `macos-15-intel` runner. PR artifacts include both installers and the Mac startup

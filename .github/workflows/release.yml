@@ -1,6 +1,11 @@
 name: Atlas Release
 
 on:
+  workflow_call:
+    inputs:
+      beta_version:
+        required: true
+        type: string
   pull_request:
     branches: [master, atlas]
   push:
@@ -80,6 +85,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Rust tests failed ($LASTEXITCODE)." }
 
       - name: Build Windows MSI and SHA256
+        env:
+          VITE_ATLAS_BETA_VERSION: ${{ inputs.beta_version }}
         shell: pwsh
         run: ./scripts/build-msi.ps1
 
@@ -144,6 +151,8 @@ jobs:
           cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
 
       - name: Build and verify Intel app, DMG, and SHA256
+        env:
+          VITE_ATLAS_BETA_VERSION: ${{ inputs.beta_version }}
         run: |
           set -o pipefail
           mkdir -p .codex/validation
@@ -174,7 +183,9 @@ jobs:
           retention-days: 7
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/atlas-') && vars.ATLAS_MANUAL_RELEASE_TAG != github.ref_name
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/atlas-') && vars.ATLAS_MANUAL_RELEASE_TAG != github.ref_name) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.beta_version != '')
     needs: [build, build_macos_intel]
     runs-on: ubuntu-latest
     permissions:
@@ -194,10 +205,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          BETA_VERSION: ${{ inputs.beta_version }}
         run: |
           set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#atlas-}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ ! "$BETA_VERSION" =~ ^Beta-[0-9]{4}-[0-9]{4}-[0-9]{4}$ ]]; then
+              echo "Expected a Beta-YYYY-MMDD-HHmm label" >&2
+              exit 1
+            fi
+            version="$BETA_VERSION"
+            tag="beta-${version#Beta-}"
+          else
+            tag="$GITHUB_REF_NAME"
+            version="${tag#atlas-}"
+          fi
           windows_installer="Copilot-Bridge-Atlas-${version}-Windows-x64.msi"
           macos_installer="Copilot-Bridge-Atlas-${version}-macOS-Intel.dmg"
           for installer in "$windows_installer" "$macos_installer"; do
@@ -205,21 +226,28 @@ jobs:
             test -f "release/${installer}.sha256"
             (cd release && sha256sum --check "${installer}.sha256")
           done
-          test -f "docs/releases/${version}.md"
 
           commit="$(git rev-parse HEAD)"
           released_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          {
-            printf 'Created by the Atlas Release pipeline in run #%s (%s) at %s on branch atlas, commit %s.\n\n' \
-              "${GITHUB_RUN_NUMBER}" "${run_url}" "${released_at}" "${commit}"
-            cat "docs/releases/${version}.md"
-          } > release-notes.md
+          printf 'Created by the Atlas Release pipeline in run #%s (%s) at %s on branch master, commit %s.\n\n' \
+            "${GITHUB_RUN_NUMBER}" "${run_url}" "${released_at}" "${commit}" > release-notes.md
+
+          if [[ -n "$BETA_VERSION" ]]; then
+            flags=(--prerelease --latest=false --target "$commit" --generate-notes)
+            previous=$(gh release list --exclude-drafts --json tagName --jq '[.[].tagName | select(startswith("beta-"))] | max // empty')
+            if [[ -n "$previous" ]]; then
+              flags+=(--notes-start-tag "$previous")
+            fi
+            echo 'Beta builds skip update checks. Download newer builds manually from GitHub Releases.' >> release-notes.md
+          else
+            flags=(--verify-tag --latest)
+            cat "docs/releases/${version}.md" >> release-notes.md
+          fi
 
           gh release create "${tag}" \
             "release/${windows_installer}" "release/${windows_installer}.sha256" \
             "release/${macos_installer}" "release/${macos_installer}.sha256" \
             --title "Copilot Bridge Atlas ${version}" \
             --notes-file release-notes.md \
-            --verify-tag \
-            --latest
+            "${flags[@]}"

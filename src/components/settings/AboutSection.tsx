@@ -10,6 +10,7 @@ export function AboutSection({
 }: {
   availableReleaseVersion?: string | null;
 }) {
+  const betaVersion = import.meta.env.VITE_ATLAS_BETA_VERSION;
   const [version, setVersion] = useState("");
   const releasePackage =
     import.meta.env.TAURI_ENV_PLATFORM === "darwin"
@@ -17,6 +18,7 @@ export function AboutSection({
       : "Windows MSI";
 
   useEffect(() => {
+    if (betaVersion) return;
     let mounted = true;
     void getVersion()
       .then((installed) => {
@@ -26,11 +28,11 @@ export function AboutSection({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [betaVersion]);
 
   return (
     <div className="space-y-6">
-      {availableReleaseVersion && (
+      {!betaVersion && availableReleaseVersion && (
         <div
           role="status"
           className="flex flex-wrap items-center gap-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-5 text-emerald-950 dark:text-emerald-100"
@@ -60,7 +62,7 @@ export function AboutSection({
           </Button>
         </div>
       )}
-      <SettingsSection title={`Copilot Bridge Atlas ${version}`}>
+      <SettingsSection title={`Copilot Bridge Atlas ${betaVersion || version}`}>
         <div className="flex flex-wrap gap-3">
           <Button
             variant="outline"

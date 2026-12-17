@@ -49,7 +49,7 @@ done
 atlas_bundle="$atlas_target_root/$atlas_target/release/bundle"
 atlas_app="$atlas_bundle/macos/Copilot Bridge Atlas.app"
 atlas_built_dmg="$atlas_bundle/dmg/Copilot Bridge Atlas_${atlas_version}_x64.dmg"
-atlas_dmg_name="Copilot-Bridge-Atlas-${atlas_version}-macOS-Intel.dmg"
+atlas_dmg_name="Copilot-Bridge-Atlas-${VITE_ATLAS_BETA_VERSION:-$atlas_version}-macOS-Intel.dmg"
 mkdir -p release
 python3 scripts/check-macos-bundle.py --app "$atlas_app" --dmg "$atlas_built_dmg"
 cp "$atlas_built_dmg" "release/$atlas_dmg_name"

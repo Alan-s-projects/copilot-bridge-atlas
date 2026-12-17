@@ -45,7 +45,8 @@ try {
     & (Join-Path $PSScriptRoot 'check-msi-shortcuts.ps1') -Path $builtMsi
     $releaseDir = Join-Path $atlasRoot 'release'
     New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
-    $installerName = "Copilot-Bridge-Atlas-$atlasVersion-Windows-x64.msi"
+    $label = if ($env:VITE_ATLAS_BETA_VERSION) { $env:VITE_ATLAS_BETA_VERSION } else { $atlasVersion }
+    $installerName = "Copilot-Bridge-Atlas-$label-Windows-x64.msi"
     $installerPath = Join-Path $releaseDir $installerName
     Copy-Item -LiteralPath $builtMsi -Destination $installerPath -Force
     $sha256 = [System.Security.Cryptography.SHA256]::Create()

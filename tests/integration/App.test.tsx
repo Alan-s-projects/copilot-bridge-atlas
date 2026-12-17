@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@/App";
 import { createTestQueryClient } from "../utils/testQueryClient";
 const mocks = vi.hoisted(() => ({
@@ -107,7 +107,24 @@ function renderApp() {
 beforeEach(() => {
   mocks.getAvailableReleaseVersion.mockReset().mockResolvedValue(null);
 });
+afterEach(() => vi.unstubAllEnvs());
 describe("Atlas application scope", () => {
+  it("never checks for releases in a beta, even after returning to the app", async () => {
+    vi.stubEnv("VITE_ATLAS_BETA_VERSION", "Beta-2026-1217-1327");
+    mocks.getAvailableReleaseVersion.mockResolvedValue("9.0.0");
+    const { client } = renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await act(async () => {
+      client.getQueryCache().onFocus();
+      client.getQueryCache().onOnline();
+      await client.invalidateQueries({ queryKey: ["available-release"] });
+    });
+    expect(mocks.getAvailableReleaseVersion).not.toHaveBeenCalled();
+    expect(
+      screen.queryByLabelText("1 update available"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the update badge before Settings opens and keeps it across navigation", async () => {
     mocks.getAvailableReleaseVersion.mockResolvedValue("6.0.6");
     renderApp();

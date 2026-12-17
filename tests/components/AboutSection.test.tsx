@@ -28,6 +28,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("AboutSection release reminder", () => {
+  it("shows only the beta build label and no stable release reminder", () => {
+    vi.stubEnv("VITE_ATLAS_BETA_VERSION", "Beta-2026-1217-1327");
+    render(<AboutSection availableReleaseVersion="9.0.0" />);
+    expect(
+      screen.getByRole("heading", {
+        name: "Copilot Bridge Atlas Beta-2026-1217-1327",
+      }),
+    ).toBeVisible();
+    expect(mocks.getVersion).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "GitHub" })).toBeVisible();
+  });
+
   it("names the Intel DMG on macOS while keeping the release link", async () => {
     vi.stubEnv("TAURI_ENV_PLATFORM", "darwin");
     render(<AboutSection availableReleaseVersion="6.0.7" />);

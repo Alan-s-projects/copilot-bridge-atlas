@@ -5,7 +5,8 @@ use super::{
     forwarder::ActiveConnectionGuard,
     handler_context::RequestContext,
     providers::{
-        copilot_auth::build_copilot_request_headers, copilot_model_map::model_enabled_in_settings,
+        copilot_auth::{build_copilot_request_headers, CopilotModel},
+        copilot_model_map::model_enabled_in_settings,
     },
     response_processor::log_usage,
     server::ProxyState,
@@ -64,7 +65,7 @@ struct Identity {
 
 #[cfg(test)]
 struct TestFixture {
-    models: Vec<super::providers::copilot_auth::CopilotModel>,
+    models: Vec<CopilotModel>,
     client: reqwest::Client,
 }
 
@@ -361,8 +362,8 @@ async fn authorize(
     state: &ProxyState,
     provider: &Provider,
     identity: &Identity,
-    body: &mut Value,
-) -> Result<(), &'static str> {
+    body: &Value,
+) -> Result<(CopilotModel, Value), &'static str> {
     let model = body
         .get("model")
         .and_then(Value::as_str)
@@ -372,13 +373,7 @@ async fn authorize(
     // A catalog refresh can await network I/O. Recheck deletion/disable after
     // that await, but never replace the connection's account or endpoint.
     let current_settings = check_current_model_setting(state, provider, &resolved.id)?;
-    super::forwarder::apply_copilot_reasoning_effort(
-        body,
-        resolved.reasoning_efforts.as_deref(),
-        &current_settings,
-    );
-    body["model"] = Value::String(resolved.id);
-    Ok(())
+    Ok((resolved, current_settings))
 }
 
 fn check_current_model_setting(
@@ -401,7 +396,7 @@ async fn resolve_model(
     state: &ProxyState,
     identity: &Identity,
     model: &str,
-) -> Result<super::providers::copilot_auth::CopilotModel, &'static str> {
+) -> Result<CopilotModel, &'static str> {
     #[cfg(test)]
     if let Some(fixture) = &identity.fixture {
         return super::providers::copilot_model_map::resolve_endpoint_model(
@@ -476,14 +471,13 @@ async fn relay(
                             Err(message) => { if !local_error(&mut socket, message).await { break; } continue; }
                         };
                         if create {
-                            let request_body = body.clone();
-                            match timeout(AUTH_TIMEOUT, authorize(&state, &provider, &identity, &mut body)).await {
-                                Ok(Ok(())) => {},
+                            let (resolved, settings) = match timeout(AUTH_TIMEOUT, authorize(&state, &provider, &identity, &body)).await {
+                                Ok(Ok(authorized)) => authorized,
                                 result => {
                                     let message = result.ok().and_then(Result::err).unwrap_or("Model authorization timed out");
                                     if !local_error(&mut socket, message).await { break; } continue;
                                 }
-                            }
+                            };
                             if upstream.is_none() {
                                 let client = match super::http_client::get_no_redirect() {
                                     Ok(client) => client,
@@ -495,31 +489,34 @@ async fn relay(
                                     Ok(up) => { upstream = Some(up); last_upstream = Instant::now(); },
                                     Err(message) => { local_error(&mut socket, message).await; break; }
                                 }
-                                if let Err(message) = check_current_model_setting(&state, &provider, body["model"].as_str().unwrap()) {
+                                if let Err(message) = check_current_model_setting(&state, &provider, &resolved.id) {
                                     if !local_error(&mut socket, message).await { break; }
                                     continue;
                                 }
                             }
-                            let ctx = match RequestContext::new_for_provider(&state, &request_body, &headers, provider.clone()).await {
-                                Ok(mut ctx) => {
-                                    ctx.outbound_model = body["model"].as_str().map(str::to_owned);
-                                    ctx.reasoning_effort.record_applied(&body);
-                                    ctx
-                                }
+                            // Capture original request metadata before applying outbound overrides.
+                            let mut ctx = match RequestContext::new_for_provider(&state, &body, &headers, provider.clone()).await {
+                                Ok(ctx) => ctx,
                                 Err(_) => { local_error(&mut socket, "Request context unavailable").await; break; }
                             };
-                            ctx.diagnostics.request_shape("ws:/responses", &body);
                             let guard = ActiveConnectionGuard::acquire(
                                 state.status.clone(),
                                 state.app_handle.clone(),
-                                &request_body,
+                                &body,
                                 &headers,
                             )
                             .await;
+                            super::forwarder::apply_copilot_reasoning_effort(
+                                &mut body, resolved.reasoning_efforts.as_deref(), &settings,
+                            );
+                            body["model"] = Value::String(resolved.id.clone());
+                            ctx.outbound_model = Some(resolved.id.clone());
+                            ctx.reasoning_effort.record_applied(&body);
+                            ctx.diagnostics.request_shape("ws:/responses", &body);
                             guard
                                 .update(ctx.outbound_model.as_deref(), &ctx.reasoning_effort)
                                 .await;
-                            protocol.started(body["model"].as_str().unwrap().to_owned());
+                            protocol.started(resolved.id);
                             active = Some(Active { ctx, _guard: guard, first_event_ms: None });
                         }
                         // Authorization/handshake can await while shutdown fires. Never

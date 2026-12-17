@@ -620,44 +620,35 @@ pub(crate) fn create_logged_passthrough_stream_with_diagnostics(
                                     joined.push_str(field);
                                 }
                                 if data.trim() != "[DONE]" {
+                                    let usage = collector.as_ref().filter(|c| c.should_collect(&data));
+                                    let named_failure = diagnostics.is_some() && event_text.lines().any(|line| {
+                                        strip_sse_field(line, "event").is_some_and(|event| event.trim() == "response.failed")
+                                    });
+                                    // Most deltas need no JSON tree. Keep the diagnostic size bound
+                                    // and allow escaped type strings, e.g. response\u002efailed.
+                                    let inspect_failure = diagnostics.is_some() && data.len() <= 8192
+                                        && (named_failure || data.contains("response.failed") || data.contains("\\u"));
+                                    let parsed = if usage.is_some() || inspect_failure {
+                                        serde_json::from_str::<Value>(&data).ok()
+                                    } else {
+                                        None
+                                    };
                                     if let Some(diagnostics) = &diagnostics {
-                                        let named_failure = event_text.lines().any(|line| {
-                                            strip_sse_field(line, "event")
-                                                .is_some_and(|event| event.trim() == "response.failed")
-                                        });
-                                        if data.len() <= 8192 {
-                                            match serde_json::from_str::<Value>(&data) {
-                                                Ok(event)
-                                                    if named_failure
-                                                        || event.get("type").and_then(Value::as_str)
-                                                            == Some("response.failed") =>
-                                                {
-                                                    diagnostics.failed_event(&event, Some(data.as_ref())).await;
-                                                }
-                                                _ if named_failure => diagnostics.failed_event(
-                                                    &serde_json::json!({"type":"response.failed"}),
-                                                    Some(data.as_ref()),
-                                                ).await,
-                                                _ => {}
+                                        match parsed.as_ref() {
+                                            Some(event) if inspect_failure && (named_failure || event["type"] == "response.failed") => {
+                                                diagnostics.failed_event(event, Some(&data)).await;
                                             }
-                                        } else if named_failure {
-                                            diagnostics.failed_event(
-                                                &serde_json::json!({"type":"response.failed"}),
-                                                Some(data.as_ref()),
-                                            ).await;
+                                            _ if named_failure => diagnostics.failed_event(
+                                                &serde_json::json!({"type":"response.failed"}), Some(&data),
+                                            ).await,
+                                            _ => {}
                                         }
                                     }
-                                    let collected = match &collector {
-                                        Some(c) if c.should_collect(&data) => {
-                                            match serde_json::from_str::<Value>(&data) {
-                                                Ok(json_value) => {
-                                                    c.push(json_value).await;
-                                                    true
-                                                }
-                                                Err(_) => false,
-                                            }
-                                        }
-                                        _ => false,
+                                    let collected = if let (Some(c), Some(event)) = (usage, parsed) {
+                                        c.push(event).await;
+                                        true
+                                    } else {
+                                        false
                                     };
                                     log::trace!(
                                         "[{tag}] <<< SSE data: bytes={}, usage_collected={collected} (content omitted)",
@@ -833,6 +824,31 @@ mod tests {
                     assert_eq!(usage.model.as_deref(), Some("gpt-6-astra"));
                 }
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn passthrough_reports_only_real_failures_and_retains_usage() {
+        use crate::proxy::handler_config::codex_stream_usage_event_filter;
+        use futures::TryStreamExt;
+        for (input, failures, usage) in [
+            (r#"data: {"type":"response.output_text.delta","delta":"response.failed"}"#.to_owned(), 0, 0),
+            (r#"data: {"type":"response\u002efailed"}"#.to_owned(), 1, 0),
+            ("event: response.failed\ndata: invalid".to_owned(), 1, 0),
+            (format!("event: response.failed\ndata: {}", "x".repeat(8193)), 1, 0),
+            ("event: response.failed\ndata: {\"response\":\ndata: {\"usage\":{\"input_tokens\":5}}}".to_owned(), 1, 1),
+        ] {
+            let db = Arc::new(Database::memory().unwrap());
+            let diagnostics = RequestDiagnostics::new(db.clone(), "test".into(), "model".into(), "session".into(), std::time::Instant::now());
+            let captured = Arc::new(std::sync::Mutex::new(None));
+            let capture = captured.clone();
+            let collector = SseUsageCollector::new(std::time::Instant::now(), Some(codex_stream_usage_event_filter), move |events, _| *capture.lock().unwrap() = Some(events));
+            let input = format!("{input}\n\ndata: [DONE]\n\n");
+            let chunks = input.as_bytes().chunks(7).map(|chunk| Ok(Bytes::copy_from_slice(chunk))).collect::<Vec<_>>();
+            let output = create_logged_passthrough_stream_with_diagnostics(futures::stream::iter(chunks), "test", Some(collector), None, Some(diagnostics)).try_collect::<Vec<_>>().await.unwrap();
+            assert_eq!(output.concat(), input.as_bytes());
+            assert_eq!(db.get_request_logs(&Default::default(), 0, 10).unwrap().data.len(), failures);
+            assert_eq!(captured.lock().unwrap().as_ref().map_or(0, Vec::len), usage);
         }
     }
 

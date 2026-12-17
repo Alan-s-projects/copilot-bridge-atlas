@@ -36,44 +36,27 @@ use serde_json::Value;
 /// let output = filter_private_params(input);
 /// // output does not contain _internal_id and _token
 /// ```
-pub fn filter_private_params(body: Value) -> Value {
-    filter_recursive(body, &mut Vec::new(), &mut Vec::new())
+pub fn filter_private_params(mut body: Value) -> Value {
+    filter_recursive(&mut body, false);
+    body
 }
 
-/// Recursive filtering implementation
-fn filter_recursive(value: Value, path: &mut Vec<String>, removed_keys: &mut Vec<String>) -> Value {
+fn filter_recursive(value: &mut Value, schema_names: bool) {
     match value {
-        Value::Object(map) => {
-            let is_schema_name_map = path.last().is_some_and(|key| matches_schema_name_map(key));
-            let filtered: serde_json::Map<String, Value> = map
-                .into_iter()
-                .filter_map(|(key, val)| {
-                    if key.starts_with('_') && !is_schema_name_map {
-                        removed_keys.push(key);
-                        None
-                    } else {
-                        path.push(key.clone());
-                        let filtered_value = filter_recursive(val, path, removed_keys);
-                        path.pop();
-                        Some((key, filtered_value))
-                    }
-                })
-                .collect();
-
-            // Only log when filtered (avoid printing on every request)
-            if !removed_keys.is_empty() {
-                log::debug!("[BodyFilter] Filter private parameters: {removed_keys:?}");
-                removed_keys.clear();
+        Value::Object(map) => map.retain(|key, child| {
+            if !schema_names && key.starts_with('_') {
+                log::debug!("[BodyFilter] Filter private parameter: {key}");
+                return false;
             }
-
-            Value::Object(filtered)
+            filter_recursive(child, matches_schema_name_map(key));
+            true
+        }),
+        Value::Array(items) => {
+            for item in items {
+                filter_recursive(item, schema_names);
+            }
         }
-        Value::Array(arr) => Value::Array(
-            arr.into_iter()
-                .map(|v| filter_recursive(v, path, removed_keys))
-                .collect(),
-        ),
-        other => other,
+        _ => {}
     }
 }
 

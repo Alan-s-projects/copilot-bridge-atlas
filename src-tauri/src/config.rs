@@ -1,6 +1,8 @@
 use crate::error::AppError;
 use serde::Serialize;
-use serde_json::{Map, Value};
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -76,36 +78,21 @@ pub(crate) fn path_is_within(base: &Path, path: &Path) -> bool {
     path_key.starts_with(&prefix)
 }
 
-/// Recursively sort the JSON object's keys (alphabetical order), ensuring that the serialized output is deterministic
-fn sort_json_keys(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => {
-            let mut sorted_map = Map::new();
-            let mut keys: Vec<_> = map.keys().collect();
-            keys.sort();
-            for key in keys {
-                sorted_map.insert(key.clone(), sort_json_keys(&map[key]));
-            }
-            Value::Object(sorted_map)
-        }
-        Value::Array(arr) => Value::Array(arr.iter().map(sort_json_keys).collect()),
-        other => other.clone(),
-    }
+/// Keep settings and the generated model catalog byte-stable across refreshes.
+fn sort_json_keys(mut value: Value) -> Value {
+    value.sort_all_objects();
+    value
+}
+
+pub(crate) fn stable_json_bytes(value: Value) -> Result<Vec<u8>, AppError> {
+    serde_json::to_vec_pretty(&sort_json_keys(value))
+        .map_err(|source| AppError::JsonSerialize { source })
 }
 
 /// Write stable JSON into Atlas's own storage using atomic replacement.
 pub fn write_json_file<T: Serialize>(path: &Path, data: &T) -> Result<(), AppError> {
-    // Make sure the directory exists
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
-    }
-
-    let value = serde_json::to_value(data).map_err(|e| AppError::JsonSerialize { source: e })?;
-    let sorted_value = sort_json_keys(&value);
-    let json = serde_json::to_string_pretty(&sorted_value)
-        .map_err(|e| AppError::JsonSerialize { source: e })?;
-
-    atomic_write(path, json.as_bytes())
+    let value = serde_json::to_value(data).map_err(|source| AppError::JsonSerialize { source })?;
+    atomic_write(path, &stable_json_bytes(value)?)
 }
 
 /// Atomic write: Rename replacement after writing to temporary file to avoid half-write state
@@ -322,7 +309,7 @@ mod tests {
             "a": 2,
             "m": 3,
         });
-        let sorted = sort_json_keys(&input);
+        let sorted = sort_json_keys(input);
         let serialized = serde_json::to_string(&sorted).unwrap();
         assert_eq!(serialized, r#"{"a":2,"m":3,"z":1}"#);
     }
@@ -333,7 +320,7 @@ mod tests {
             "outer_b": {"z": 1, "a": 2},
             "outer_a": {"y": 3, "b": 4},
         });
-        let sorted = sort_json_keys(&input);
+        let sorted = sort_json_keys(input);
         let serialized = serde_json::to_string(&sorted).unwrap();
         assert_eq!(
             serialized,
@@ -344,7 +331,7 @@ mod tests {
     #[test]
     fn sort_json_keys_preserves_array_order() {
         let input = serde_json::json!([3, 1, 2]);
-        let sorted = sort_json_keys(&input);
+        let sorted = sort_json_keys(input);
         let serialized = serde_json::to_string(&sorted).unwrap();
         assert_eq!(serialized, "[3,1,2]");
     }
@@ -355,7 +342,7 @@ mod tests {
             {"z": 1, "a": 2},
             {"y": 3, "b": 4},
         ]);
-        let sorted = sort_json_keys(&input);
+        let sorted = sort_json_keys(input);
         let serialized = serde_json::to_string(&sorted).unwrap();
         assert_eq!(serialized, r#"[{"a":2,"z":1},{"b":4,"y":3}]"#);
     }
@@ -370,7 +357,7 @@ mod tests {
             serde_json::json!(null),
         ];
         for value in cases {
-            let sorted = sort_json_keys(&value);
+            let sorted = sort_json_keys(value.clone());
             assert_eq!(sorted, value);
         }
     }
@@ -379,13 +366,13 @@ mod tests {
     fn sort_json_keys_handles_empty_collections() {
         let empty_obj = serde_json::json!({});
         assert_eq!(
-            serde_json::to_string(&sort_json_keys(&empty_obj)).unwrap(),
+            serde_json::to_string(&sort_json_keys(empty_obj)).unwrap(),
             "{}"
         );
 
         let empty_arr = serde_json::json!([]);
         assert_eq!(
-            serde_json::to_string(&sort_json_keys(&empty_arr)).unwrap(),
+            serde_json::to_string(&sort_json_keys(empty_arr)).unwrap(),
             "[]"
         );
     }
@@ -403,8 +390,8 @@ mod tests {
         b.insert("model".to_string(), serde_json::json!("gpt-6-astra"));
         b.insert("env".to_string(), serde_json::json!({"PATH": "/usr/bin"}));
 
-        let sorted_a = sort_json_keys(&Value::Object(a));
-        let sorted_b = sort_json_keys(&Value::Object(b));
+        let sorted_a = sort_json_keys(Value::Object(a));
+        let sorted_b = sort_json_keys(Value::Object(b));
 
         assert_eq!(
             serde_json::to_string(&sorted_a).unwrap(),

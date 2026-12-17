@@ -192,7 +192,14 @@ impl Database {
             .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
             .unwrap_or(0);
         if reclaimed_rows > 0 || freelist_pages > 0 {
-            if let Err(e) = conn.execute_batch("PRAGMA incremental_vacuum;") {
+            // `PRAGMA incremental_vacuum` returns one row per freed page, so
+            // stepping every row is required to reclaim the full freelist.
+            let vacuum_result = conn.prepare("PRAGMA incremental_vacuum;").and_then(|mut stmt| {
+                let mut rows = stmt.query([])?;
+                while rows.next()?.is_some() {}
+                Ok(())
+            });
+            if let Err(e) = vacuum_result {
                 log::warn!("Database incremental vacuum failed: {e}");
             }
         }

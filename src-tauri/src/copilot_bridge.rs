@@ -75,7 +75,17 @@ fn refresh_catalog(provider: &Provider) -> Result<(), AppError> {
     if let Some(catalog) =
         crate::codex_config::codex_model_catalog_from_settings(&provider.settings_config, config)?
     {
-        crate::config::write_json_file(&catalog_path(), &catalog)?;
+        let path = catalog_path();
+        let bytes = crate::config::stable_json_bytes(catalog)?;
+        // Don't replace the file (and wake catalog watchers) on an unchanged refresh.
+        if path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64)
+            && std::fs::read(&path).is_ok_and(|existing| existing == bytes)
+        {
+            return Ok(());
+        }
+        crate::config::atomic_write(&path, &bytes)?;
     } else {
         match std::fs::remove_file(catalog_path()) {
             Ok(()) => {}
@@ -990,6 +1000,23 @@ keep = true
         );
         db.save_provider("codex", &provider).unwrap();
         select(&db, &provider.id).unwrap();
+        let generated = catalog_path();
+        let original = std::fs::read(&generated).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&generated)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        select(&db, &provider.id).unwrap();
+        assert_eq!(
+            generated.metadata().unwrap().modified().unwrap(),
+            std::time::UNIX_EPOCH
+        );
+        std::fs::write(&generated, vec![b'?'; original.len()]).unwrap();
+        select(&db, &provider.id).unwrap();
+        assert_eq!(std::fs::read(&generated).unwrap(), original);
+
         let path = fixture._dir.path().join("config.toml");
         std::fs::write(&path, "model = 'gpt-6.1-sol'\n").unwrap();
         let preview = setup_suggestion_for_model_list(

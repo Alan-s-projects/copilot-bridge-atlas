@@ -26,7 +26,7 @@ import { PricingConfigPanel } from "@/components/usage/PricingConfigPanel";
 import { getUsageRangePresetLabel, resolveUsageRange } from "@/lib/usageRange";
 import { UsageDateRangePicker } from "./UsageDateRangePicker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatTokensShort } from "./format";
+import { formatCacheHitPercent, formatTokensShort } from "./format";
 import type { UnpricedModelUsage } from "@/types/usage";
 import type { UsageTableColumns, UsageTableName } from "@/lib/api/settings";
 import { TableColumnsMenu } from "./TableColumnsMenu";
@@ -428,7 +428,7 @@ function UnpricedModelsAlert({
               />
               <UnpricedMetric
                 label={t("usage.cacheHitRate", "Read Cache Hit Rate")}
-                value={`${(usage.cacheHitRate * 100).toFixed(1)}%`}
+                value={formatCacheHitPercent(usage.cacheHitRate * 100)}
               />
             </dl>
           ))}

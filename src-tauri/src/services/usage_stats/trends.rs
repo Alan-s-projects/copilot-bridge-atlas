@@ -645,6 +645,7 @@ pub struct UsageTrends {
 }
 
 impl Database {
+    #[cfg(test)]
     pub fn get_grouped_usage_trends(
         &self,
         start_date: Option<i64>,

@@ -33,7 +33,15 @@ if [[ "$atlas_target_root" != /* ]]; then
   atlas_target_root="$atlas_root/$atlas_target_root"
 fi
 export CARGO_TARGET_DIR="$atlas_target_root"
-node node_modules/@tauri-apps/cli/tauri.js build --target "$atlas_target" --bundles app,dmg -- --locked
+bundle_attempt=1
+until node node_modules/@tauri-apps/cli/tauri.js build --target "$atlas_target" --bundles app,dmg -- --locked; do
+  if (( bundle_attempt >= 3 )); then
+    exit 1
+  fi
+  printf 'macOS app/DMG bundling failed (attempt %d/3); retrying in 5s...\n' "$bundle_attempt" >&2
+  bundle_attempt=$((bundle_attempt + 1))
+  sleep 5
+done
 atlas_bundle="$atlas_target_root/$atlas_target/release/bundle"
 atlas_app="$atlas_bundle/macos/Copilot Bridge Atlas.app"
 atlas_built_dmg="$atlas_bundle/dmg/Copilot Bridge Atlas_${atlas_version}_x64.dmg"

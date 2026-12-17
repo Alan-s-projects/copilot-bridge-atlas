@@ -57,6 +57,7 @@ impl Database {
         // Enable foreign key constraints
         conn.execute("PRAGMA foreign_keys = ON;", [])
             .map_err(|e| AppError::Database(e.to_string()))?;
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
         if Self::get_user_version(&conn)? == 0 && !Self::has_user_tables(&conn)? {
             // Configure a new database before creating tables.
             conn.execute("PRAGMA auto_vacuum = INCREMENTAL;", [])

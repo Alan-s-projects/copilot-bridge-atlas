@@ -16,11 +16,12 @@ struct CodexCatalogTemplate {
     instructions: serde_json::Map<String, Value>,
 }
 
-const OPENAI_INSTRUCTION_PROFILES: [&str; 7] = [
+const OPENAI_INSTRUCTION_PROFILES: [&str; 8] = [
     "gpt-6-astra",
     "gpt-6-luna",
     "gpt-6-sol",
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6.2-astra",
     "gpt-6.2-sol",
     "gpt-6.3-astra",
@@ -835,6 +836,8 @@ mod tests {
             ("gpt-6-sol", "gpt-6-sol"),
             ("gpt-6.1-sol", "gpt-6.1-sol"),
             ("GPT-6.1-SOL", "gpt-6.1-sol"),
+            ("gpt-6.1-terra", "gpt-6.1-terra"),
+            ("GPT-6.1-TERRA", "gpt-6.1-terra"),
             ("gpt-6.2-astra", "gpt-6.2-astra"),
             ("GPT-6.2-SOL", "gpt-6.2-sol"),
             ("gpt-6.3-astra", "gpt-6.3-astra"),
@@ -899,7 +902,7 @@ mod tests {
             serde_json::from_str(include_str!("resources/openai-codex-instructions.json")).unwrap();
         assert_eq!(
             snapshot["source"]["commit"],
-            "50c90d2e9294930c2a5ee77eb106498f1e2a096e"
+            "1009efd55b938f3e7c7e04d2ca19e4e54b2d389d"
         );
         assert_eq!(snapshot["fallbackModel"], OPENAI_FALLBACK_PROFILE);
         for (slug, expected) in [
@@ -918,6 +921,10 @@ mod tests {
             (
                 "gpt-6.1-sol",
                 "d12e6dbdfd4a4ddb26a1f6048b69a32b8b32f74e4add9791d1dff7f4cac0b032",
+            ),
+            (
+                "gpt-6.1-terra",
+                "4ddce5803b638f01342f657002289d1307634c677df840eeefdd4bc5b451276d",
             ),
             (
                 "gpt-6.2-astra",

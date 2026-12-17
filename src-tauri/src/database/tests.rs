@@ -466,3 +466,44 @@ fn run_maintenance_rolls_up_and_prunes_old_request_logs() -> Result<(), AppError
     );
     Ok(())
 }
+
+#[test]
+fn run_maintenance_reclaims_existing_freelist_pages_without_new_pruning() -> Result<(), AppError> {
+    let db = Database::memory()?;
+    let recent_ts = chrono::Utc::now().timestamp();
+    {
+        let conn = db.conn.lock().unwrap();
+        let payload = "x".repeat(4096);
+        for i in 0..40 {
+            conn.execute(
+                "INSERT INTO proxy_request_logs (
+                    request_id, provider_id, app_type, model, input_tokens, output_tokens,
+                    total_cost_usd, latency_ms, status_code, error_message, created_at
+                ) VALUES (
+                    ?1, 'copilot', 'codex', 'gpt-6-sol', 100, 50,
+                    '0.01', 120, 200, ?2, ?3
+                )",
+                rusqlite::params![format!("freelist-{i}"), payload, recent_ts],
+            )?;
+        }
+        conn.execute(
+            "DELETE FROM proxy_request_logs WHERE request_id LIKE 'freelist-%'",
+            [],
+        )?;
+        let before: i64 = conn.query_row("PRAGMA freelist_count;", [], |row| row.get(0))?;
+        assert!(
+            before > 0,
+            "deleting rows should create freelist pages before maintenance"
+        );
+    }
+
+    db.run_maintenance()?;
+
+    let conn = db.conn.lock().unwrap();
+    let after: i64 = conn.query_row("PRAGMA freelist_count;", [], |row| row.get(0))?;
+    assert_eq!(
+        after, 0,
+        "maintenance should reclaim pre-existing freelist pages"
+    );
+    Ok(())
+}

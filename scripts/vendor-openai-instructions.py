@@ -6,10 +6,19 @@ import json
 from pathlib import Path
 from urllib.request import urlopen
 
-COMMIT = "50c90d2e9294930c2a5ee77eb106498f1e2a096e"  # rust-v0.177.4
+COMMIT = "1009efd55b938f3e7c7e04d2ca19e4e54b2d389d"  # rust-v0.178.0
 SOURCE_PATH = "codex-rs/models-manager/models.json"
 BASE_URL = f"https://raw.githubusercontent.com/openai/codex/{COMMIT}"
-PROFILES = ("gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra")
+PROFILES = (
+    "gpt-6-astra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+)
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = ROOT / "src-tauri/src/resources/openai-codex-instructions.json"
 BUNDLED_LICENSES = ROOT / "BUNDLED_LICENSES.txt"

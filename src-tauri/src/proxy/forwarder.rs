@@ -299,7 +299,7 @@ impl RequestForwarder {
             _ => None,
         };
         let mut native_identity = None;
-        let context = self.codex_copilot_request_context(is_responses, &body);
+        let context = self.codex_copilot_request_context(is_responses, headers, &body);
         let mut upstream_format = None;
         let mut effective_endpoint = endpoint.to_string();
         if is_responses {
@@ -710,13 +710,16 @@ impl RequestForwarder {
     fn codex_copilot_request_context(
         &self,
         is_codex_copilot_responses: bool,
+        headers: &http::HeaderMap,
         body: &Value,
     ) -> Option<CopilotRequestContext> {
         if !is_codex_copilot_responses || !self.copilot_optimizer_config.enabled {
             return None;
         }
         Some(CopilotRequestContext {
-            classification: super::copilot_optimizer::classify_responses_request(body),
+            classification: super::copilot_optimizer::classify_responses_request_with_headers(
+                headers, body,
+            ),
             // Keep Codex request IDs per-request; only the interaction ID groups a session.
             interaction_id: self
                 .session_client_provided
@@ -1140,7 +1143,13 @@ fn upstream_headers(
         }
         // These belong to another wire protocol and were never forwarded by
         // the existing Codex/Copilot path.
-        if matches!(key, "anthropic-beta" | "anthropic-version")
+        if matches!(
+            key,
+            "anthropic-beta"
+                | "anthropic-version"
+                | "x-openai-subagent"
+                | "x-openai-memgen-request"
+        ) || key.starts_with("x-codex-")
             || COPILOT_FINGERPRINT_HEADERS.contains(&key)
         {
             continue;
@@ -1466,7 +1475,9 @@ mod tests {
             .unwrap()
             .1
             .clone();
-        if let Some(context) = forwarder.codex_copilot_request_context(true, body) {
+        if let Some(context) =
+            forwarder.codex_copilot_request_context(true, &HeaderMap::new(), body)
+        {
             context
                 .apply_headers(
                     &mut headers,
@@ -1841,6 +1852,9 @@ mod tests {
             "Bearer local-client-token".parse().unwrap(),
         );
         incoming.insert("x-session-id", "client-session".parse().unwrap());
+        incoming.insert("x-openai-subagent", "memory_consolidation".parse().unwrap());
+        incoming.insert("x-openai-memgen-request", "true".parse().unwrap());
+        incoming.insert("x-codex-turn-state", "opaque-state".parse().unwrap());
         incoming.insert(
             "x-vscode-user-agent-library-version",
             "client-fingerprint".parse().unwrap(),
@@ -1873,6 +1887,9 @@ mod tests {
             incoming["x-vscode-user-agent-library-version"]
         );
         assert!(!outgoing.contains_key("x-interaction-id"));
+        assert!(!outgoing.contains_key("x-openai-subagent"));
+        assert!(!outgoing.contains_key("x-openai-memgen-request"));
+        assert!(!outgoing.contains_key("x-codex-turn-state"));
         let passthrough = upstream_headers(
             &incoming,
             build_copilot_request_headers("selected-account-token").unwrap(),

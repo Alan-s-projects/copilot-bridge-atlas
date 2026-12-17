@@ -22,7 +22,13 @@ fn extract_responses_session(
     prefix: &str,
 ) -> Option<SessionIdResult> {
     // 1. Extract from headers
-    let header_names = &["session_id", "x-session-id"];
+    let header_names = &[
+        "session_id",
+        "x-session-id",
+        "session-id",
+        "thread-id",
+        "x-client-request-id",
+    ];
     for header_name in header_names {
         if let Some(value) = headers.get(*header_name) {
             if let Ok(session_id) = value.to_str() {
@@ -45,6 +51,18 @@ fn extract_responses_session(
         .and_then(|m| m.get("session_id"))
         .and_then(|v| v.as_str())
     {
+        let session_id = session_id.trim();
+        if session_id.len() > 10 {
+            return Some(SessionIdResult {
+                session_id: format!("{prefix}_{session_id}"),
+                source: SessionIdSource::MetadataSessionId,
+                client_provided: true,
+            });
+        }
+    }
+
+    // 3. Extract from body.prompt_cache_key (Codex Desktop / CLI thread key)
+    if let Some(session_id) = body.get("prompt_cache_key").and_then(|v| v.as_str()) {
         let session_id = session_id.trim();
         if session_id.len() > 10 {
             return Some(SessionIdResult {
@@ -91,7 +109,13 @@ mod tests {
     fn test_codex_keeps_existing_response_session_headers() {
         let body = json!({ "input": "Write a function" });
 
-        for header_name in ["session_id", "x-session-id"] {
+        for header_name in [
+            "session_id",
+            "x-session-id",
+            "session-id",
+            "thread-id",
+            "x-client-request-id",
+        ] {
             let mut headers = HeaderMap::new();
             headers.insert(
                 header_name,
@@ -107,5 +131,21 @@ mod tests {
             assert_eq!(result.source, SessionIdSource::Header);
             assert!(result.client_provided);
         }
+    }
+
+    #[test]
+    fn test_codex_extracts_session_id_from_prompt_cache_key() {
+        let headers = HeaderMap::new();
+        let body = json!({
+            "input": "Write a function",
+            "prompt_cache_key": "01a281bf-8a7f-7442-81e2-f1e52d6fd1cc"
+        });
+        let result = extract_session_id(&headers, &body);
+        assert_eq!(
+            result.session_id,
+            "codex_01a281bf-8a7f-7442-81e2-f1e52d6fd1cc"
+        );
+        assert_eq!(result.source, SessionIdSource::MetadataSessionId);
+        assert!(result.client_provided);
     }
 }

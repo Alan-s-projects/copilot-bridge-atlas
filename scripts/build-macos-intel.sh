@@ -33,10 +33,14 @@ if [[ "$atlas_target_root" != /* ]]; then
   atlas_target_root="$atlas_root/$atlas_target_root"
 fi
 export CARGO_TARGET_DIR="$atlas_target_root"
+# Compile once. Only packaging can be retried, never compilation or validation.
+tauri_cli=node_modules/@tauri-apps/cli/tauri.js
+node "$tauri_cli" build --target "$atlas_target" --no-bundle -- --locked
 bundle_attempt=1
-until node node_modules/@tauri-apps/cli/tauri.js build --target "$atlas_target" --bundles app,dmg -- --locked; do
+until node "$tauri_cli" bundle --target "$atlas_target" --bundles app,dmg; do
+  bundle_status=$?
   if (( bundle_attempt >= 3 )); then
-    exit 1
+    exit "$bundle_status"
   fi
   printf 'macOS app/DMG bundling failed (attempt %d/3); retrying in 5s...\n' "$bundle_attempt" >&2
   bundle_attempt=$((bundle_attempt + 1))

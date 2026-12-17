@@ -158,13 +158,15 @@ Malformed saved provider JSON is reported instead of being replaced with empty
 settings. Protocol adapters and message-ID repairs remain necessary for existing
 Codex conversations and Copilot's supported transports.
 
-The Windows build checks packaged shortcut targets, icon sources, and application IDs before writing the MSI and SHA256 file to `release/`. Run `scripts/check-msi-shortcuts.ps1 -Path <installer.msi>` to check an existing installer. A reviewed PR targets `atlas` and release PRs include matching versions in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, plus `docs/releases/<version>.md`.
+The Windows build checks packaged shortcut targets, icon sources, and application IDs before writing the MSI and SHA256 file to `release/`. Run `scripts/check-msi-shortcuts.ps1 -Path <installer.msi>` to check an existing installer. A reviewed PR targets `master` and release PRs include matching versions in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`, plus `docs/releases/<version>.md`.
 
 The Atlas Release workflow builds and checks each PR on Windows and the
 `macos-15-intel` runner. PR artifacts include both installers and the Mac startup
-report. A validation PR can keep the current version without publishing a release.
+report. The Intel build compiles once and retries only app/DMG packaging, up to
+three attempts. A validation PR can keep the current version without publishing
+a release.
 After squash merge of a release PR, push an `atlas-<version>` tag pointing to
-the merged commit. The workflow verifies that the tag is on `atlas` and matches
+the merged commit. The workflow verifies that the tag is on `master` and matches
 the package version. Publishing waits for both platform builds, verifies both
 SHA256 files, and uploads the MSI, Intel DMG, and their checksums with the
 checked-in release notes. The description begins with the pipeline run, UTC time,

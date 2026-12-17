@@ -322,6 +322,10 @@ async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_sh
             let create: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
             assert_eq!(create["type"], "response.create");
             assert_eq!(create["model"], "allowed");
+            assert_eq!(
+                create["reasoning"]["effort"],
+                if id == "r1" { "xhigh" } else { "high" }
+            );
             ws.send(UpMessage::Text(
                 json!({"type":"response.created","response":{"id":id}}).to_string(),
             ))
@@ -389,6 +393,7 @@ async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_sh
                     model_type: "chat".into(),
                     model_picker_enabled: true,
                     supported_endpoints: vec!["ws:/responses".into()],
+                    reasoning_efforts: Some(vec!["high".into(), "xhigh".into()]),
                     ..Default::default()
                 },
                 CopilotModel {
@@ -456,7 +461,11 @@ async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_sh
             );
             db.save_provider(
                 "codex",
-                &Provider::with_id("fixture".into(), "Fixture".into(), json!({})),
+                &Provider::with_id(
+                    "fixture".into(),
+                    "Fixture".into(),
+                    json!({"persistentReasoningEffort":"high"}),
+                ),
             )
             .unwrap();
         }
@@ -469,11 +478,12 @@ async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_sh
             .unwrap();
         let denied: Value = serde_json::from_str(&next_text(&mut client).await).unwrap();
         assert_eq!(denied["type"], "error");
-        let create = if id != "r2" {
+        let mut create = if id != "r2" {
             json!({"type":"response.create","model":"allowed"})
         } else {
             json!({"type":"response.create","previous_response_id":"r1"})
         };
+        create["reasoning"] = json!({"effort": if id == "r1" { "ultra" } else { "persistent" }});
         client
             .send(UpMessage::Text(create.to_string()))
             .await
@@ -515,6 +525,13 @@ async fn full_relay_authorizes_each_create_logs_each_terminal_once_and_honors_sh
     let mut statuses = Vec::new();
     for row in logs().data {
         statuses.push(row.status_code);
+        let (requested, applied) = if row.status_code == 200 {
+            ("ultra", "xhigh")
+        } else {
+            ("persistent", "high")
+        };
+        assert_eq!(row.requested_reasoning_effort.as_deref(), Some(requested));
+        assert_eq!(row.applied_reasoning_effort.as_deref(), Some(applied));
         assert_eq!((row.input_tokens, row.output_tokens), (5, 2));
         if row.status_code != 200 {
             let detail = db

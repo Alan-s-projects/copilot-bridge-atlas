@@ -1586,7 +1586,15 @@ fn strip_model_date_suffix(model_id: &str) -> Option<String> {
 
 fn strip_reasoning_effort_suffix(model_id: &str) -> Option<String> {
     for suffix in [
-        "-none", "-minimal", "-low", "-medium", "-high", "-xhigh", "-max", "-ultra",
+        "-none",
+        "-minimal",
+        "-low",
+        "-medium",
+        "-high",
+        "-xhigh",
+        "-max",
+        "-ultra",
+        "-persistent",
     ] {
         if let Some(stripped) = model_id.strip_suffix(suffix) {
             if !stripped.is_empty() {

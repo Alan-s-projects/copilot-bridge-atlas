@@ -9,7 +9,12 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
-import type { Provider, ProviderMeta, CodexCatalogModel } from "@/types";
+import type {
+  Provider,
+  ProviderMeta,
+  CodexCatalogModel,
+  PersistentReasoningEffort,
+} from "@/types";
 import { CodexFormFields } from "./CodexFormFields";
 import { useCopilotAuth } from "./hooks/useCopilotAuth";
 import {
@@ -91,6 +96,26 @@ export const normalizeCodexCatalogModelsForSave = (
   return normalized;
 };
 
+const PERSISTENT_REASONING_EFFORTS: readonly PersistentReasoningEffort[] = [
+  "off",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+function parsePersistentReasoningEffort(
+  value: unknown,
+): PersistentReasoningEffort {
+  if (typeof value !== "string") return "off";
+  const normalized = value.trim().toLowerCase();
+  return (
+    PERSISTENT_REASONING_EFFORTS.find((effort) => effort === normalized) ??
+    "off"
+  );
+}
+
 export interface ProviderFormProps {
   autoSave?: boolean;
   modelMapping?: ReactNode;
@@ -140,6 +165,10 @@ export function ProviderForm({
     initialMeta?.authBinding?.accountId ?? null,
   );
   const { hasAnyAccount } = useCopilotAuth();
+  const [persistentReasoningEffort, setPersistentReasoningEffort] =
+    useState<PersistentReasoningEffort>(() =>
+      parsePersistentReasoningEffort(settings.persistentReasoningEffort),
+    );
   const [catalog, setCatalog] = useState<CodexCatalogModel[]>(() => {
     const value = settings.modelCatalog as { models?: unknown[] } | undefined;
     return (value?.models ?? [])
@@ -169,10 +198,18 @@ export function ProviderForm({
       settingsConfig: JSON.stringify({
         ...settings,
         enableUltraReasoning: true,
+        persistentReasoningEffort,
         modelCatalog: { models: normalizeCodexCatalogModelsForSave(catalog) },
       }),
     };
-  }, [accountId, catalog, initialData?.name, initialMeta, settings]);
+  }, [
+    accountId,
+    catalog,
+    initialData?.name,
+    initialMeta,
+    persistentReasoningEffort,
+    settings,
+  ]);
 
   const enqueueAutoSave = useCallback(
     (version: number, values: ProviderFormValues) => {
@@ -342,6 +379,11 @@ export function ProviderForm({
           markChanged();
         }}
         modelMapping={modelMapping}
+        persistentReasoningEffort={persistentReasoningEffort}
+        onPersistentReasoningEffortChange={(effort) => {
+          setPersistentReasoningEffort(effort);
+          markChanged();
+        }}
         catalogModels={catalog}
         onCatalogModelsChange={(models) => {
           setCatalog(models);

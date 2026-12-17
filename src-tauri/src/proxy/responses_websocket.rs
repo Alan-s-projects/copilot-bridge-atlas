@@ -371,7 +371,12 @@ async fn authorize(
     let resolved = resolve_model(state, identity, model).await?;
     // A catalog refresh can await network I/O. Recheck deletion/disable after
     // that await, but never replace the connection's account or endpoint.
-    check_current_model_setting(state, provider, &resolved.id)?;
+    let current_settings = check_current_model_setting(state, provider, &resolved.id)?;
+    super::forwarder::apply_copilot_reasoning_effort(
+        body,
+        resolved.reasoning_efforts.as_deref(),
+        &current_settings,
+    );
     body["model"] = Value::String(resolved.id);
     Ok(())
 }
@@ -380,7 +385,7 @@ fn check_current_model_setting(
     state: &ProxyState,
     provider: &Provider,
     model: &str,
-) -> Result<(), &'static str> {
+) -> Result<Value, &'static str> {
     let current = state
         .db
         .get_provider_by_id(&provider.id, "codex")
@@ -389,7 +394,7 @@ fn check_current_model_setting(
     if !model_enabled_in_settings(&current.settings_config, model) {
         return Err("Model is disabled in provider settings");
     }
-    Ok(())
+    Ok(current.settings_config)
 }
 
 async fn resolve_model(
@@ -496,11 +501,24 @@ async fn relay(
                                 continue;
                             }
                             let ctx = match RequestContext::new_for_provider(&state, &request_body, &headers, provider.clone()).await {
-                                Ok(mut ctx) => { ctx.outbound_model = body["model"].as_str().map(str::to_owned); ctx },
+                                Ok(mut ctx) => {
+                                    ctx.outbound_model = body["model"].as_str().map(str::to_owned);
+                                    ctx.reasoning_effort.record_applied(&body);
+                                    ctx
+                                }
                                 Err(_) => { local_error(&mut socket, "Request context unavailable").await; break; }
                             };
                             ctx.diagnostics.request_shape("ws:/responses", &body);
-                            let guard = ActiveConnectionGuard::acquire(state.status.clone(), state.app_handle.clone(), &body, &headers).await;
+                            let guard = ActiveConnectionGuard::acquire(
+                                state.status.clone(),
+                                state.app_handle.clone(),
+                                &request_body,
+                                &headers,
+                            )
+                            .await;
+                            guard
+                                .update(ctx.outbound_model.as_deref(), &ctx.reasoning_effort)
+                                .await;
                             protocol.started(body["model"].as_str().unwrap().to_owned());
                             active = Some(Active { ctx, _guard: guard, first_event_ms: None });
                         }

@@ -302,4 +302,34 @@ describe("Codex Copilot provider form", () => {
     expect(formatControl()).not.toBeInTheDocument();
     expect(screen.getByText("Enabled models")).toBeVisible();
   });
+
+  it("defaults Codex persistent reasoning to Off and auto-saves selected levels", async () => {
+    const onSubmit = renderForm(undefined, true);
+    const select = screen.getByRole("combobox", {
+      name: "Codex persistent reasoning",
+    });
+    expect(select).toHaveValue("off");
+
+    fireEvent.change(select, { target: { value: "xhigh" } });
+    expect(select).toHaveValue("xhigh");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(
+      JSON.parse(onSubmit.mock.calls[0][0].settingsConfig)
+        .persistentReasoningEffort,
+    ).toBe("xhigh");
+
+    fireEvent.change(select, { target: { value: "off" } });
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(
+      JSON.parse(onSubmit.mock.calls[1][0].settingsConfig)
+        .persistentReasoningEffort,
+    ).toBe("off");
+  });
+
+  it("loads saved Codex persistent reasoning level", () => {
+    renderForm(undefined, true, { persistentReasoningEffort: "high" });
+    expect(
+      screen.getByRole("combobox", { name: "Codex persistent reasoning" }),
+    ).toHaveValue("high");
+  });
 });

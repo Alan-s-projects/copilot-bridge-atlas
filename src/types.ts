@@ -36,6 +36,14 @@ export interface CodexCatalogModel {
   defaultReasoningLevel?: string;
 }
 
+export type PersistentReasoningEffort =
+  | "off"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max";
+
 // Application preferences belong to ~/.copilot-bridge-atlas/settings.json.
 export interface Settings {
   launchOnStartup?: boolean;

@@ -78,7 +78,25 @@ const CODEX_REASONING_LEVEL_DESCRIPTIONS: &[(&str, &str)] = &[
     ("xhigh", "Extra high reasoning depth for complex problems"),
     ("max", "Maximum reasoning depth for the hardest problems"),
     ("ultra", "Ultra reasoning depth"),
+    ("persistent", "Keep working on long-running tasks"),
 ];
+
+/// Canonical selectable target levels for Codex Persistent mode mapping.
+pub(crate) const PERSISTENT_REASONING_TARGET_LEVELS: &[&str] =
+    &["low", "medium", "high", "xhigh", "max"];
+
+/// Parse the configured Persistent reasoning target level from provider settings.
+/// Returns `None` when disabled ("off") or missing/unrecognized.
+pub(crate) fn persistent_reasoning_target(settings: &Value) -> Option<&'static str> {
+    let raw = settings
+        .get("persistentReasoningEffort")
+        .and_then(Value::as_str)?
+        .trim();
+    PERSISTENT_REASONING_TARGET_LEVELS
+        .iter()
+        .copied()
+        .find(|level| level.eq_ignore_ascii_case(raw))
+}
 
 fn codex_reasoning_level_description(effort: &str) -> Option<&'static str> {
     CODEX_REASONING_LEVEL_DESCRIPTIONS
@@ -138,13 +156,21 @@ fn apply_codex_reasoning_level_override(
 
     // Default: explicit user value wins; otherwise keep the base default when
     // it is still supported; otherwise fall back to the highest supported
-    // level in canonical order. All candidates are validated against the
-    // canonical set so the default can never reference a dropped effort.
+    // non-persistent level in canonical order. All candidates are validated
+    // against the canonical set so the default can never reference a dropped
+    // effort or unexpectedly default to persistent mode.
     let default_level = spec
         .default_reasoning_level
         .as_deref()
-        .filter(|level| canonical.contains(level))
+        .filter(|level| *level != "persistent" && canonical.contains(level))
         .or_else(|| template_default.filter(|level| canonical.contains(level)))
+        .or_else(|| {
+            canonical
+                .iter()
+                .rev()
+                .copied()
+                .find(|level| *level != "persistent")
+        })
         .or_else(|| canonical.last().copied());
     if let Some(default_level) = default_level {
         entry_obj.insert("default_reasoning_level".to_string(), json!(default_level));
@@ -256,6 +282,7 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
     else {
         return Vec::new();
     };
+    let persistent_enabled = persistent_reasoning_target(settings).is_some();
     let mut seen = std::collections::HashSet::new();
     let mut specs = Vec::new();
 
@@ -333,6 +360,12 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
                 let has_reasoning = levels.iter().any(|l| l != "none");
                 if has_reasoning && !levels.iter().any(|l| l == "ultra") {
                     levels.push("ultra".to_string());
+                }
+                if persistent_enabled
+                    && has_reasoning
+                    && !levels.iter().any(|l| l == "persistent")
+                {
+                    levels.push("persistent".to_string());
                 }
             }
         }
@@ -870,5 +903,77 @@ mod tests {
         fs::write(&file, "{}").unwrap();
         assert_eq!(read_limited_string(&file, 2).unwrap(), "{}");
         assert!(read_limited_string(&file, 1).is_err());
+    }
+
+    #[test]
+    fn persistent_reasoning_effort_gates_catalog_exposure_for_reasoning_models() {
+        let models = json!([
+            {"model": "gpt-6.3-astra", "supportedReasoningLevels": ["low", "medium", "high", "xhigh", "max"]},
+            {"model": "gemini-4-carbon", "supportedReasoningLevels": ["low", "medium", "high"]},
+            {"model": "non-reasoning", "supportedReasoningLevels": []}
+        ]);
+        for disabled_value in [json!(null), json!("off"), json!("unknown")] {
+            let mut settings = json!({ "modelCatalog": { "models": models } });
+            if !disabled_value.is_null() {
+                settings["persistentReasoningEffort"] = disabled_value;
+            }
+            let catalog = codex_model_catalog_from_settings(&settings, "")
+                .unwrap()
+                .unwrap();
+            for entry in catalog["models"].as_array().unwrap() {
+                let efforts: Vec<&str> = entry["supported_reasoning_levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|item| item["effort"].as_str())
+                    .collect();
+                assert!(!efforts.contains(&"persistent"), "{}", entry["slug"]);
+            }
+        }
+
+        let enabled = json!({
+            "persistentReasoningEffort": "high",
+            "modelCatalog": { "models": models }
+        });
+        let catalog = codex_model_catalog_from_settings(&enabled, "")
+            .unwrap()
+            .unwrap();
+        let entries = catalog["models"].as_array().unwrap();
+        let astra_efforts: Vec<&str> = entries[0]["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["effort"].as_str())
+            .collect();
+        assert_eq!(
+            astra_efforts,
+            vec![
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra",
+                "persistent"
+            ]
+        );
+        assert_eq!(entries[0]["default_reasoning_level"], "medium");
+        let carbon_efforts: Vec<&str> = entries[1]["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["effort"].as_str())
+            .collect();
+        assert_eq!(
+            carbon_efforts,
+            vec!["low", "medium", "high", "ultra", "persistent"]
+        );
+        let non_efforts: Vec<&str> = entries[2]["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["effort"].as_str())
+            .collect();
+        assert_eq!(non_efforts, vec!["none"]);
     }
 }

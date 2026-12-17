@@ -18,7 +18,19 @@ import {
   isDecisionCatalogModel,
   isValidModelId,
 } from "@/utils/codexModelCatalog";
-import type { CodexCatalogModel } from "@/types";
+import type { CodexCatalogModel, PersistentReasoningEffort } from "@/types";
+
+const PERSISTENT_REASONING_OPTIONS: readonly {
+  value: PersistentReasoningEffort;
+  label: string;
+}[] = [
+  { value: "off", label: "Off" },
+  { value: "low", label: "Level 1 — Low (Light)" },
+  { value: "medium", label: "Level 2 — Medium" },
+  { value: "high", label: "Level 3 — High" },
+  { value: "xhigh", label: "Level 4 — Extra High" },
+  { value: "max", label: "Level 5 — Max" },
+];
 
 export function isCopilotModelSupportedByCodex(model: CopilotModel): boolean {
   if (
@@ -91,6 +103,10 @@ interface CodexFormFieldsProps {
   selectedGitHubAccountId?: string | null;
   onGitHubAccountSelect?: (id: string | null) => void;
   modelMapping?: ReactNode;
+  persistentReasoningEffort?: PersistentReasoningEffort;
+  onPersistentReasoningEffortChange?: (
+    effort: PersistentReasoningEffort,
+  ) => void;
   catalogModels: CodexCatalogModel[];
   onCatalogModelsChange: (models: CodexCatalogModel[]) => void;
 }
@@ -102,6 +118,8 @@ export function CodexFormFields({
   selectedGitHubAccountId,
   onGitHubAccountSelect,
   modelMapping,
+  persistentReasoningEffort = "off",
+  onPersistentReasoningEffortChange,
   catalogModels,
   onCatalogModelsChange,
 }: CodexFormFieldsProps) {
@@ -203,6 +221,26 @@ export function CodexFormFields({
         />
       </SettingsSection>
       {modelMapping}
+      {onPersistentReasoningEffortChange && (
+        <SettingsSection title="Codex persistent reasoning">
+          <select
+            aria-label="Codex persistent reasoning"
+            value={persistentReasoningEffort}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            onChange={(event) =>
+              onPersistentReasoningEffortChange(
+                event.target.value as PersistentReasoningEffort,
+              )
+            }
+          >
+            {PERSISTENT_REASONING_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </SettingsSection>
+      )}
       <SettingsSection title="Enabled models" actions={catalogStatus}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">

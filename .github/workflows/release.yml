@@ -234,14 +234,14 @@ jobs:
             "${GITHUB_RUN_NUMBER}" "${run_url}" "${released_at}" "${commit}" > release-notes.md
 
           if [[ -n "$BETA_VERSION" ]]; then
-            flags=(--latest=false --target "$commit" --generate-notes)
+            flags=(--target "$commit" --generate-notes)
             previous=$(gh release list --exclude-drafts --json tagName --jq '[.[].tagName | select(startswith("beta-"))] | max // empty')
             if [[ -n "$previous" ]]; then
               flags+=(--notes-start-tag "$previous")
             fi
             echo 'Beta builds skip update checks. Download newer builds manually from GitHub Releases.' >> release-notes.md
           else
-            flags=(--verify-tag --latest)
+            flags=(--verify-tag)
             cat "docs/releases/${version}.md" >> release-notes.md
           fi
 
@@ -249,5 +249,5 @@ jobs:
             "release/${windows_installer}" "release/${windows_installer}.sha256" \
             "release/${macos_installer}" "release/${macos_installer}.sha256" \
             --title "Copilot Bridge Atlas ${version}" \
-            --notes-file release-notes.md \
+            --notes-file release-notes.md --latest \
             "${flags[@]}"

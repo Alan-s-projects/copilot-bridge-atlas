@@ -31,7 +31,8 @@ In Usage → Request Logs, failed status codes open a centered detail dialog. Fa
 - **Routing:** existing Responses API and Messages API listener controls, plus collapsed endpoint directories. Each endpoint expands to a short description and sample input/output. The directory shares the backend route registry; see [native APIs](api-endpoints.md).
 - **Settings:** appearance/startup, outbound networking, GitHub authentication, unified model catalog, and About.
 
-Stable builds check for a newer stable Atlas release on startup. Settings in
+Stable builds check for a newer numeric `atlas-X.Y.Z` release on startup, even
+when GitHub marks a beta as Latest. Settings in
 the main navigation and About in the Settings sidebar show compact **1** badges
 when an update is available. Both badges and About's existing release banner use
 the same result. Opening About or viewing the release does not dismiss the
@@ -163,8 +164,8 @@ The Windows build checks packaged shortcut targets, icon sources, and applicatio
 For a beta, run **Actions → Publish Beta → Run workflow** on `master`.
 The workflow assigns one UTC label (for example, `Beta-2026-1217-1327`) to
 About and both installer filenames. It publishes a regular GitHub release tagged
-`beta-2026-1217-1327`. The beta label identifies the build, while GitHub’s Latest
-continues to point to the stable release. Numeric package versions stay unchanged.
+`beta-2026-1217-1327`. The most recently published build gets GitHub’s Latest
+badge, whether beta or stable. Numeric package versions stay unchanged.
 Beta builds skip update checks entirely. Download subsequent builds manually.
 
 The Atlas Release workflow builds and checks each PR on Windows and the

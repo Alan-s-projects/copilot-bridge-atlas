@@ -162,8 +162,9 @@ The Windows build checks packaged shortcut targets, icon sources, and applicatio
 
 For a beta, run **Actions → Publish Beta → Run workflow** on `master`.
 The workflow assigns one UTC label (for example, `Beta-2026-1217-1327`) to
-About and both installer filenames. It publishes a GitHub pre-release tagged
-`beta-2026-1217-1327` without changing Latest or the numeric package versions.
+About and both installer filenames. It publishes a regular GitHub release tagged
+`beta-2026-1217-1327`. The beta label identifies the build, while GitHub’s Latest
+continues to point to the stable release. Numeric package versions stay unchanged.
 Beta builds skip update checks entirely. Download subsequent builds manually.
 
 The Atlas Release workflow builds and checks each PR on Windows and the

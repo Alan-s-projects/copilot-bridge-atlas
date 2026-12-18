@@ -119,7 +119,14 @@ def check_startup(app, report_path):
                 ).fetchone()
                 settings = json.loads(raw)
                 settings["modelCatalog"] = {
-                    "models": [{"model": "atlas-validation-model", "contextWindow": 16000}]
+                    "models": [
+                        {"model": "atlas-validation-model", "contextWindow": 16000},
+                        {
+                            "model": "gpt-6.3-astra",
+                            "supportedEndpoints": ["/responses"],
+                            "inputModalities": ["text", "image"],
+                        },
+                    ]
                 }
                 db.execute(
                     "UPDATE providers SET settings_config=? WHERE id=? AND app_type='codex'",
@@ -156,11 +163,13 @@ def check_startup(app, report_path):
                 if health.get("status") != "healthy":
                     raise RuntimeError("The proxy health response was not healthy.")
                 models = get("/v1/models")
-                if [model["slug"] for model in models["models"]] != ["atlas-validation-model"]:
+                expected_models = ["atlas-validation-model", "gpt-6.3-astra"]
+                if [model["slug"] for model in models["models"]] != expected_models:
                     raise RuntimeError("The proxy did not serve the saved validation model catalog.")
                 catalog = json.loads((data / "copilot-model-catalog.json").read_text(encoding="utf-8"))
-                if catalog["models"][0]["slug"] != "atlas-validation-model":
-                    raise RuntimeError("Startup did not write Atlas's generated catalog.")
+                modalities = catalog["models"][1]["input_modalities"]
+                if models != catalog or modalities != ["text", "image", "audio"]:
+                    raise RuntimeError("Saved and served catalogs must include GPT-6.3 Astra audio.")
                 if {name: digest(client / name) for name in sentinels} != before:
                     raise RuntimeError("Startup changed a Codex validation file.")
                 report = {

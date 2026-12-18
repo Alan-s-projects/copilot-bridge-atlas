@@ -2092,6 +2092,20 @@ standalone_web_search = false
         assert!(catalog_path().starts_with(&app_dir));
         assert!(catalog_path().exists());
         provider.name = "Renamed Copilot".into();
+        use crate::proxy::providers::copilot_auth::CopilotModel;
+        let live = [
+            CopilotModel {
+                id: "gpt-6-astra".into(),
+                ..Default::default()
+            },
+            CopilotModel {
+                id: "gpt-6.3-astra".into(),
+                supported_endpoints: vec!["/responses".into()],
+                supports_vision: Some(true),
+                ..Default::default()
+            },
+        ];
+        assert!(merge_live_capabilities(&mut provider, &live));
         save(&db, &provider).unwrap();
         let mut other = provider.clone();
         other.id = "copilot-b".into();
@@ -2131,6 +2145,13 @@ standalone_web_search = false
             .await
             .unwrap();
         assert_eq!(models["models"][0]["slug"], "gpt-6-astra");
+        assert_eq!(
+            models["models"][1]["input_modalities"],
+            serde_json::json!(["text", "image", "audio"])
+        );
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(catalog_path()).unwrap()).unwrap();
+        assert_eq!(models, saved);
         assert_eq!(
             client
                 .post(format!("{origin}/claude/v1/messages"))

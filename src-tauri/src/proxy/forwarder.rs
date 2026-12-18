@@ -3231,6 +3231,47 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn native_responses_preserve_audio_and_client_video_tools() {
+            let upstream =
+                mock_upstream(StatusCode::OK, HeaderMap::new(), Bytes::from_static(b"{}")).await;
+            let (mut forwarder, provider) = fixture(&upstream, CopilotProtocol::Responses);
+            forwarder.copilot_fixture.as_mut().unwrap().models[0].id = "gpt-6.3-astra".into();
+            let request = json!({
+                "model":"gpt-6.3-astra", "prompt_cache_key":"media-thread",
+                "tools":[{"type":"video_read","execution":"client"}], "tool_choice":"required",
+                "input":[{"role":"user","content":[
+                    {"type":"input_text","text":"Compare the two recordings."},
+                    {"type":"input_audio","audio_url":"data:audio/wav;base64,QQ=="},
+                    {"type":"input_video_reference","execution":"client","video_id":"clip"}
+                ]},
+                {"type":"video_read_call","execution":"client","call_id":"read1","video_id":"clip","status":"completed"},
+                {"type":"video_read_call_output","execution":"client","call_id":"read1","status":"completed",
+                 "output":{"frames":[{"timestamp_seconds":0,"image_url":USER_IMAGE}],
+                           "audio":{"start_seconds":0,"audio_url":"data:audio/wav;base64,Qg=="}}}]
+            });
+            let result = forwarder
+                .forward_request(
+                    http::Method::POST,
+                    "/responses",
+                    request.clone(),
+                    client_headers(),
+                    &provider,
+                    &mut ReasoningEffort::default(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                result.codex_upstream_format,
+                Some(CodexUpstreamFormat::NativeResponses)
+            );
+            let sent = upstream.requests.lock().await;
+            assert_eq!(sent.len(), 1);
+            for key in ["input", "tools", "tool_choice", "prompt_cache_key"] {
+                assert_eq!(sent[0].body[key], request[key], "{key}");
+            }
+        }
+
+        #[tokio::test]
         async fn copilot_http_native_and_chat_preserve_images_headers_usage_and_active_guard() {
             for protocol in [CopilotProtocol::Responses, CopilotProtocol::Chat] {
                 let reply = match protocol {

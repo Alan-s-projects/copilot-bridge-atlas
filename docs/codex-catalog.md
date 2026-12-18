@@ -34,6 +34,17 @@ actual model ID, provider, routing, enabled choices, or billing model.
 - Model identity, context limits, parallel calls, image input, and supported
   reasoning efforts come from the Copilot capabilities stored by catalog refresh.
   The optional existing Ultra mapping remains unchanged.
+- For `gpt-6.3-astra` with a native Copilot Responses route, Atlas adds `audio`
+  to the generated input modalities. Copilot’s vision flag still controls images.
+  Audio is a capability of this specific model and route, not a blanket GPT default.
+  Atlas forwards native audio and client-side video tool messages without decoding
+  them. A video helper is still required; see [#104](https://github.com/Alan-s-projects/copilot-bridge-atlas/issues/104).
+
+The audio catalog requires Codex 0.145.0 or later. Earlier clients can reject an
+entire catalog containing `audio`. Upgrade all clients sharing the file or disable
+GPT-6.3 Astra in Settings → Models before loading the catalog in a legacy client.
+After installing Atlas, reload Codex so it reads the regenerated catalog.
+Whether audio attachments are available in the UI depends on the Codex client.
 
 The generator copies the entire selected `model_messages` object, not only its
 opening template. Persistent, approval, collaboration, agent, confirmation-policy,

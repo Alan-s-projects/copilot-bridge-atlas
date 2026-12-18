@@ -150,30 +150,35 @@ pub fn resolve_model(client_id: &str, models: &[CopilotModel]) -> Option<Resolve
     })
 }
 
-pub(crate) fn transport_for(model: &CopilotModel) -> Option<CopilotTransport> {
-    let supported = |expected: &[&str]| {
-        model.supported_endpoints.iter().find_map(|endpoint| {
-            let endpoint = endpoint.trim();
-            let path = endpoint
-                .split_once('?')
-                .map_or(endpoint, |(path, _)| path)
-                .trim_end_matches('/');
-            expected
-                .iter()
-                .any(|candidate| path.eq_ignore_ascii_case(candidate))
-                .then(|| path.to_string())
-        })
-    };
-
-    let protocols = [CopilotProtocol::Responses, CopilotProtocol::Chat];
-    protocols.iter().find_map(|&protocol| {
-        let paths: &[&str] = match protocol {
-            CopilotProtocol::Responses => &["/responses", "/v1/responses"],
-            CopilotProtocol::Chat => &["/chat/completions", "/v1/chat/completions"],
+impl CopilotProtocol {
+    pub(crate) fn endpoint(self, raw: &str) -> Option<&str> {
+        let path = raw.trim().split('?').next()?.trim_end_matches('/');
+        let paths = match self {
+            Self::Responses => ["/responses", "/v1/responses"],
+            Self::Chat => ["/chat/completions", "/v1/chat/completions"],
         };
-        supported(paths).map(|endpoint| CopilotTransport { protocol, endpoint })
-    })
+        paths
+            .iter()
+            .any(|candidate| path.eq_ignore_ascii_case(candidate))
+            .then_some(path)
+    }
 }
+
+pub(crate) fn transport_for(model: &CopilotModel) -> Option<CopilotTransport> {
+    [CopilotProtocol::Responses, CopilotProtocol::Chat]
+        .into_iter()
+        .find_map(|protocol| {
+            let endpoint = model
+                .supported_endpoints
+                .iter()
+                .find_map(|raw| protocol.endpoint(raw))?;
+            Some(CopilotTransport {
+                protocol,
+                endpoint: endpoint.to_owned(),
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

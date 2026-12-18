@@ -1,7 +1,7 @@
 //! Read-only Codex discovery and Atlas-owned model catalog generation.
 use crate::config::get_home_dir;
 use crate::error::AppError;
-use crate::proxy::providers::copilot_model_map::is_valid_model_id;
+use crate::proxy::providers::copilot_model_map::{is_valid_model_id, CopilotProtocol};
 use once_cell::sync::OnceCell;
 use serde_json::{json, Value};
 use std::fs;
@@ -54,14 +54,24 @@ fn extract_codex_top_level_u64(config_text: &str, field: &str) -> Option<u64> {
         .filter(|value| *value > 0)
 }
 
-fn codex_catalog_input_modalities(declared_modalities: Option<&[String]>) -> Vec<String> {
-    let mut modalities = vec!["text".to_string()];
-    if declared_modalities.is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| item.trim().eq_ignore_ascii_case("image"))
-    }) {
-        modalities.push("image".to_string());
+fn codex_catalog_input_modalities(model: &str, row: &Value) -> Vec<&'static str> {
+    let strings = |key: &str| {
+        row[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    };
+    let mut modalities = vec!["text"];
+    if strings("inputModalities").any(|item| item.trim().eq_ignore_ascii_case("image")) {
+        modalities.push("image");
+    }
+    // Copilot reports vision but omits this model's verified Responses audio input.
+    if model.eq_ignore_ascii_case("gpt-6.3-astra")
+        && strings("supportedEndpoints")
+            .any(|path| CopilotProtocol::Responses.endpoint(path).is_some())
+    {
+        modalities.push("audio");
     }
     modalities
 }
@@ -298,13 +308,7 @@ fn codex_catalog_model_entry(
     entry_obj.insert("availability_nux".to_string(), Value::Null);
     entry_obj.insert("upgrade".to_string(), Value::Null);
 
-    // Publish only declared image support; the compatibility template is model-neutral.
-    entry_obj.insert(
-        "input_modalities".to_string(),
-        json!(codex_catalog_input_modalities(
-            spec.input_modalities.as_deref()
-        )),
-    );
+    entry_obj.insert("input_modalities".to_string(), json!(spec.input_modalities));
 
     entry_obj.insert(
         "supports_parallel_tool_calls".to_string(),
@@ -334,8 +338,7 @@ struct CodexCatalogModelSpec {
     max_output_tokens: Option<u64>,
     /// Live Copilot parallel-tool declaration.
     supports_parallel_tool_calls: Option<bool>,
-    /// Live Copilot image-input declaration.
-    input_modalities: Option<Vec<String>>,
+    input_modalities: Vec<&'static str>,
     /// Per-row override for the generated catalog's `supported_reasoning_levels`
     /// (e.g. ["none", "low", "medium", "high", "xhigh", "max"]). Missing
     /// declarations expose only `none`, never another model's efforts.
@@ -396,17 +399,7 @@ fn codex_catalog_model_specs(settings: &Value) -> Vec<CodexCatalogModelSpec> {
         let supports_parallel_tool_calls = model_config
             .get("supportsParallelToolCalls")
             .and_then(|value| value.as_bool());
-        let input_modalities = model_config
-            .get("inputModalities")
-            .and_then(|value| value.as_array())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.as_str())
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            })
-            .filter(|items| !items.is_empty());
+        let input_modalities = codex_catalog_input_modalities(model, model_config);
 
         let mut reasoning_levels = model_config
             .get("reasoningLevels")
@@ -607,6 +600,37 @@ mod tests {
         assert_eq!(levels, ["low", "high", "ultra"]);
         assert!(entry.get("base_instructions").is_some());
         assert!(entry.get("supports_reasoning_summaries").is_some());
+    }
+
+    #[test]
+    fn audio_is_limited_to_astra_63_on_native_responses() {
+        for (model, endpoints, audio) in [
+            ("gpt-6.3-astra", json!(["/responses"]), true),
+            (
+                "GPT-6.3-ASTRA",
+                json!(["/chat/completions", " /V1/RESPONSES/?api=1 "]),
+                true,
+            ),
+            ("gpt-6.3-astra", json!(["/chat/completions"]), false),
+            ("gpt-6.3-astra", json!(["ws:/responses"]), false),
+            ("gpt-6.3-astra", Value::Null, false),
+            ("gpt-6.3-astra-preview", json!(["/responses"]), false),
+            ("gpt-6.2-astra", json!(["/responses"]), false),
+            ("gpt-6.2-sol", json!(["/responses"]), false),
+            ("gemini-4-neon", json!(["/chat/completions"]), false),
+        ] {
+            let row = json!({"supportedEndpoints":endpoints, "inputModalities":["text", "audio", "video"]});
+            let expected = if audio {
+                vec!["text", "audio"]
+            } else {
+                vec!["text"]
+            };
+            assert_eq!(
+                codex_catalog_input_modalities(model, &row),
+                expected,
+                "{model} {endpoints}"
+            );
+        }
     }
 
     #[test]

@@ -234,7 +234,7 @@ jobs:
             "${GITHUB_RUN_NUMBER}" "${run_url}" "${released_at}" "${commit}" > release-notes.md
 
           if [[ -n "$BETA_VERSION" ]]; then
-            flags=(--prerelease --latest=false --target "$commit" --generate-notes)
+            flags=(--latest=false --target "$commit" --generate-notes)
             previous=$(gh release list --exclude-drafts --json tagName --jq '[.[].tagName | select(startswith("beta-"))] | max // empty')
             if [[ -n "$previous" ]]; then
               flags+=(--notes-start-tag "$previous")
